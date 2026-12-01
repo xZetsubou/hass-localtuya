@@ -810,7 +810,22 @@ class TuyaProtocol(asyncio.Protocol, ContextualLogger):
                 dev_type,
                 self.dev_type,
             )
-            return await self.exchange(command, dps, nodeID=nodeID)
+            resent_payload = await self.exchange(command, dps, nodeID=nodeID)
+            # A gateway answers a query about a sub-device it cannot reach (no power,
+            # dead battery) the same way a type_0d device answers a type_0a query. The
+            # device type belongs to the gateway's connection, which all its sub-devices
+            # share: keep the switch only if the new format brought this sub-device's
+            # state, or every later sub-device gets no state.
+            if nodeID and not (
+                isinstance(resent_payload, dict) and resent_payload.get("dps")
+            ):
+                self.debug(
+                    "Sub-device %s did not answer in either format: keeping device type %s",
+                    nodeID,
+                    dev_type,
+                )
+                self.dev_type = dev_type
+            return resent_payload
         return payload
 
     async def status(self, cid=None):
