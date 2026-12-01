@@ -82,3 +82,57 @@ async def test_light():
 
     # Bluetooth
     # device.status_updated({"21": "colour", "24": "AHhkZA==", "25": ""})
+
+
+async def test_manual_color_light_effect_modes(monkeypatch):
+    """Report the active effect separately from the stored manual HSV."""
+    config = {
+        DEVICE_NAME: {
+            **DEVICE_CONFIG,
+            "entities": [
+                {
+                    "id": "20",
+                    "platform": "light",
+                    "color": "24",
+                    "color_mode": "51",
+                    "color_mode_set": "1",
+                    "music_mode": True,
+                    "brightness_lower": 29,
+                }
+            ],
+        }
+    }
+    device = await init(config, PLATFORM_DOMAIN, LocalTuyaLight)
+    (projector,) = get_entites(device)
+    set_dps = AsyncMock()
+    monkeypatch.setattr(device, "set_dps", set_dps)
+
+    device.status_updated({"20": True, "24": "007803e803e8", "51": "manual"})
+    assert projector.supported_color_modes == {ColorMode.HS}
+    assert projector.color_mode is ColorMode.HS
+    assert projector.brightness == 255
+    assert projector.effect is None
+    assert projector.effect_list == ["Mode Scene", "Music"]
+
+    await projector.async_turn_on(effect="Mode Scene")
+    set_dps.assert_awaited_once_with({"51": "scene"})
+    device.status_updated({"51": "scene"})
+    assert projector.effect == "Mode Scene"
+    assert projector.color_mode is ColorMode.ONOFF
+    assert projector.brightness is None
+
+    set_dps.reset_mock()
+    await projector.async_turn_on(effect="Music", brightness=128)
+    set_dps.assert_awaited_once_with({"51": "music"})
+    device.status_updated({"51": "music"})
+    assert projector.effect == "Music"
+    assert projector.color_mode is ColorMode.ONOFF
+    assert projector.brightness is None
+
+    device.status_updated({"51": "scene"})
+    set_dps.reset_mock()
+    await projector.async_turn_on(brightness=128)
+    set_dps.assert_awaited_once_with({"24": "007803e80204", "51": "manual"})
+    device.status_updated({"24": "007803e80204", "51": "manual"})
+    assert projector.color_mode is ColorMode.HS
+    assert projector.brightness == 128

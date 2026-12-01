@@ -55,6 +55,7 @@ MODE_SCENE = "scene"
 MODE_WHITE = "white"
 
 SCENE_MUSIC = "Music"
+SCENE_MODE = "Mode Scene"
 
 MODES_SET = {"Colour, Music, Scene and White": 0, "Manual, Music, Scene and White": 1}
 
@@ -155,7 +156,7 @@ class Mode:
 
     def as_dict(self) -> dict[str, str]:
         default = {"Default": self.white}
-        return {**default, "Mode Color": self.color, "Mode Scene": self.scene}
+        return {**default, "Mode Color": self.color, SCENE_MODE: self.scene}
 
 
 MAP_MODE_SET = {0: Mode(), 1: Mode(color=MODE_MANUAL)}
@@ -231,6 +232,13 @@ class LocalTuyaLight(LocalTuyaEntity, LightEntity):
 
         self._color_temp_reverse = self._config.get(CONF_COLOR_TEMP_REVERSE, False)
         self._modes = MAP_MODE_SET[int(self._config.get(CONF_COLOR_MODE_SET, 0))]
+        self._manual_color_only = (
+            self._modes.color == MODE_MANUAL
+            and self.has_config(CONF_COLOR_MODE)
+            and self.has_config(CONF_COLOR)
+            and not self.has_config(CONF_BRIGHTNESS)
+            and not self.has_config(CONF_COLOR_TEMP)
+        )
         self._hs = None
         self._effect = None
         self._effect_list = []
@@ -343,6 +351,8 @@ class LocalTuyaLight(LocalTuyaEntity, LightEntity):
     @property
     def effect(self):
         """Return the current effect for this light."""
+        if self._manual_color_only and self.is_scene_mode:
+            return self._effect or SCENE_MODE
         if self.is_scene_mode or self.is_music_mode:
             return self._effect
         elif (color_mode := self.__get_color_mode()) in self._scenes.values:
@@ -352,6 +362,8 @@ class LocalTuyaLight(LocalTuyaEntity, LightEntity):
     @property
     def effect_list(self):
         """Return the list of supported effects for this light."""
+        if self._manual_color_only and SCENE_MODE not in self._effect_list:
+            return [SCENE_MODE, *self._effect_list]
         if len(self._effect_list) > 0:
             return self._effect_list
         return None
@@ -383,7 +395,11 @@ class LocalTuyaLight(LocalTuyaEntity, LightEntity):
     def supported_features(self) -> LightEntityFeature:
         """Flag supported features."""
         supports = LightEntityFeature(0)
-        if self.has_config(CONF_SCENE) or self.has_config(CONF_MUSIC_MODE):
+        if (
+            self._manual_color_only
+            or self.has_config(CONF_SCENE)
+            or self.has_config(CONF_MUSIC_MODE)
+        ):
             supports |= LightEntityFeature.EFFECT
         return supports
 
@@ -414,6 +430,10 @@ class LocalTuyaLight(LocalTuyaEntity, LightEntity):
     @property
     def color_mode(self) -> ColorMode:
         """Return the color_mode of the light."""
+        if self._manual_color_only and (self.is_scene_mode or self.is_music_mode):
+            # The manual HSV datapoint does not describe the active effect.
+            if self.effect is not None:
+                return ColorMode.ONOFF
         if len(self.supported_color_modes) == 1:
             return next(iter(self.supported_color_modes))
 
@@ -553,6 +573,8 @@ class LocalTuyaLight(LocalTuyaEntity, LightEntity):
                 color_mode = effect
             elif effect == SCENE_MUSIC:
                 color_mode = self._modes.music
+            elif self._manual_color_only and effect == SCENE_MODE:
+                color_mode = self._modes.scene
 
         if ATTR_BRIGHTNESS in kwargs and (
             ColorMode.BRIGHTNESS in color_modes
@@ -568,7 +590,13 @@ class LocalTuyaLight(LocalTuyaEntity, LightEntity):
             )
             brightness = max(brightness, self._lower_brightness)
 
-            if self.is_color_mode and self._hs is not None:
+            if self._manual_color_only:
+                if color_mode is None and self._hs is not None:
+                    states[self._config[CONF_COLOR]] = self.__to_color(
+                        self._hs, brightness
+                    )
+                    color_mode = self._modes.color
+            elif self.is_color_mode and self._hs is not None:
                 states[self._config.get(CONF_COLOR)] = self.__to_color(
                     self._hs, brightness
                 )
