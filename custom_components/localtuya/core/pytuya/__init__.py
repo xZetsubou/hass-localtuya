@@ -924,6 +924,23 @@ class TuyaProtocol(asyncio.Protocol, ContextualLogger):
         else:
             self.dps_to_request.update({str(index): None for index in dp_indicies})
 
+    @staticmethod
+    def _payload_to_text(payload: bytes) -> str:
+        """Decode a decrypted payload to text.
+
+        Some devices put raw non UTF-8 bytes inside a string DP, e.g. a serial number
+        that was never programmed and is reported as 0xFF bytes. Strict decoding would
+        discard the whole status message and the device looks like it has no DPs.
+        If the payload is a JSON object only the invalid bytes are replaced, anything
+        else (e.g. garbage from a wrong local key) still raises as before.
+        """
+        try:
+            return payload.decode()
+        except UnicodeDecodeError:
+            if payload.lstrip().startswith(b"{"):
+                return payload.decode(errors="replace")
+            raise
+
     def _decode_payload(self, payload):
         cipher = AESCipher(self.local_key)
 
@@ -959,7 +976,8 @@ class TuyaProtocol(asyncio.Protocol, ContextualLogger):
             if self.version < 3.4:
                 try:
                     # self.debug("decrypting=%r", payload)
-                    payload = cipher.decrypt(payload, False)
+                    payload = cipher.decrypt(payload, False, decode_text=False)
+                    payload = self._payload_to_text(payload)
                 except Exception as ex:
                     self.debug(
                         "incomplete payload=%r with len:%d (%s)",
@@ -974,7 +992,7 @@ class TuyaProtocol(asyncio.Protocol, ContextualLogger):
 
             if not isinstance(payload, str):
                 try:
-                    payload = payload.decode()
+                    payload = self._payload_to_text(payload)
                 except Exception as ex:
                     self.debug("payload was not string type and decoding failed")
                     return self.error_json(ERR_JSON, payload)
@@ -992,7 +1010,7 @@ class TuyaProtocol(asyncio.Protocol, ContextualLogger):
             return self.error_json(ERR_PAYLOAD, payload)
 
         if not isinstance(payload, str):
-            payload = payload.decode()
+            payload = self._payload_to_text(payload)
         self.debug("Deciphered data = %r", payload)
         try:
             json_payload = json.loads(payload)
