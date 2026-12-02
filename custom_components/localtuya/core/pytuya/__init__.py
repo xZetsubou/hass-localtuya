@@ -375,6 +375,8 @@ class MessageDispatcher(ContextualLogger):
         if msg.cmd == CMDType.HEART_BEAT:
             self.debug("Got heartbeat response")
             self._release_listener(self.HEARTBEAT_SEQNO, msg)
+            # Advance seqno via the ack-only path; heartbeats skipped this, leaving it stale on v3.5 (#844).
+            self.callback_status_update(msg, ack=True)
         elif msg.cmd == CMDType.UPDATEDPS:
             self.debug("Got normal updatedps response")
             self._release_listener(self.RESET_SEQNO, msg)
