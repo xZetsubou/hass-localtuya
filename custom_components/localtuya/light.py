@@ -17,6 +17,7 @@ from homeassistant.components.light import (
     ATTR_WHITE,
     ColorMode,
     DOMAIN,
+    EFFECT_OFF,
     LightEntity,
     LightEntityFeature,
 )
@@ -430,12 +431,18 @@ class LocalTuyaLight(LocalTuyaEntity, LightEntity):
     @property
     def color_mode(self) -> ColorMode:
         """Return the color_mode of the light."""
-        if self._manual_color_only and (self.is_scene_mode or self.is_music_mode):
-            # The manual HSV datapoint does not describe the active effect.
-            if self.effect is not None:
-                return ColorMode.ONOFF
-        if len(self.supported_color_modes) == 1:
-            return next(iter(self.supported_color_modes))
+        supported = self.supported_color_modes
+        if (
+            supported == {ColorMode.HS}
+            and self._modes.color in (MODE_MANUAL, MODE_COLOR)
+            and (self.is_scene_mode or self.is_music_mode)
+            and (effect := self.effect)
+            and effect != EFFECT_OFF
+        ):
+            # The stored HSV values describe steady color, not the active effect.
+            return ColorMode.ONOFF
+        if len(supported) == 1:
+            return next(iter(supported))
 
         if self.is_color_mode:
             return ColorMode.HS
