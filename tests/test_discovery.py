@@ -26,3 +26,18 @@ def test_parse_header_invalid_prefix_raises_decode_error():
 
     with pytest.raises(parser.DecodeError, match="Prefix Does not match!"):
         parser.parse_header(b"\xde\xad\xbe\xef" + b"\x00" * 16)
+
+
+def test_parse_header_unpacked_prefix_mismatch_raises_decode_error(monkeypatch):
+    from custom_components.localtuya.core.pytuya import parser
+
+    monkeypatch.setattr(
+        parser.struct,
+        "unpack",
+        lambda fmt, buf: (0xDEADBEEF, 0, 0, 0),
+    )
+    with pytest.raises(
+        parser.DecodeError,
+        match=f"Prefix Does not match! {0xDEADBEEF}",
+    ):
+        parser.parse_header(parser.Affix.prefix_55aa.bin + b"\x00" * 16)

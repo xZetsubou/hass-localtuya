@@ -204,8 +204,8 @@ def parse_header(data: bytes, logger=_LOGGER):
         total_length = payload_len + header_len + len(Affix.suffix_6699.bin)
     else:
         err = (
-            f"Prefix Does not match! {data[:4]} "
-            f"known {set(p.bin for p in Affix.prefixes)}"
+            f"Prefix Does not match! {prefix} "
+            f"known {set(p.value for p in Affix.prefixes)}"
         )
         logger.error(err)
         raise DecodeError(err)
