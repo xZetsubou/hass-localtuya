@@ -109,11 +109,20 @@ class DPCode(StrEnum):
     ADD_ELE2 = "add_ele2"
     AIR_QUALITY = "air_quality"
     AIR_RETURN = "air_return"
+    ALARM = "alarm"
     ALARMPERIOD = "AlarmPeriod"
     ALARMSWITCH = "AlarmSwitch"
     ALARMTYPE = "Alarmtype"
     ALARM_DELAY_TIME = "alarm_delay_time"
+    ALARM_HIGHT_ON_OFF = "alarm_hight_on_off"
+    ALARM_HIGH_HUMID = "ALARM_HIGH_HUMID"
+    ALARM_HIGH_TEMP = "ALARM_HIGH_TEMP"
+    ALARM_HUID_ON_OFF = "alarm_huid_on_off"
     ALARM_LOCK = "alarm_lock"
+    ALARM_LOWHU_ON_OFF = "alarm_lowhu_on_off"
+    ALARM_LOWT_ON_OFF = "alarm_lowt_on_off"
+    ALARM_LOW_HUMID = "ALARM_LOW_HUMID"
+    ALARM_LOW_TEMP = "ALARM_LOW_TEMP"
     ALARM_MESSAGE = "alarm_message"
     ALARM_RINGTONE = "alarm_ringtone"
     ALARM_SETTING = "alarm_setting"
@@ -139,7 +148,11 @@ class DPCode(StrEnum):
     AUTH_PASSWORD = "auth_password"
     AUTOMATIC_LOCK = "automatic_lock"
     AUTO_CLEAN = "auto_clean"
+    AUTO_HIGH_HUMID = "AUTO_HIGH_HUMID"
+    AUTO_HIGH_TEMP = "AUTO_HIGH_TEMP"
     AUTO_LOCK_TIME = "auto_lock_time"
+    AUTO_LOW_HUMID = "AUTO_LOW_HUMID"
+    AUTO_LOW_TEMP = "AUTO_LOW_TEMP"
     A_CURRENT = "A_Current"
     A_VOLTAGE = "A_Voltage"
     BACKLIGHT_SWITCH = "backlight_switch"
@@ -159,6 +172,7 @@ class DPCode(StrEnum):
     BATTERY_STATE = "battery_state"  # Battery state
     BATTERY_VALUE = "battery_value"  # Battery value
     BEEP = "beep"
+    BKLED = "BKLED"
     BKLIGHT_SETTING = "bklight_setting"
     BOOLRESERVED01 = "boolreserved01"
     BOOLRESERVED02 = "boolreserved02"
@@ -361,6 +375,7 @@ class DPCode(StrEnum):
     FAN_DIRECTION = "fan_direction"  # Fan direction
     FAN_HORIZONTAL = "fan_horizontal"  # Horizontal swing flap angle
     FAN_MODE = "fan_mode"
+    FAN_SET = "FAN_SET"
     FAN_SPEED = "fan_speed"
     FAN_SPEED_ENUM = "fan_speed_enum"  # Speed mode
     FAN_SPEED_PERCENT = "fan_speed_percent"  # Stepless speed
@@ -386,8 +401,11 @@ class DPCode(StrEnum):
     GAS_SENSOR_VALUE = "gas_sensor_value"
     HEAT_WD = "heat_wd"
     HIGHTPROTECTVALUE = "hightprotectvalue"
+    HIGH_HUID_ON_OFF = "high_huid_on_off"
+    HIGH_TEMP_ON_OFF = "high_temp_on_off"
     HIJACK = "hijack"
     HISTORY = "History"
+    HUID_REVISE = "huid_revise"
     HUMIDIFIER = "humidifier"  # Humidification
     HUMIDITY = "humidity"  # Humidity
     HUMIDITY_CURRENT = "humidity_current"  # Current humidity
@@ -434,7 +452,9 @@ class DPCode(StrEnum):
     LOWER_TEMP = "lower_temp"
     LOWER_TEMP_F = "lower_temp_f"
     LOWPROTECTVALUE = "lowprotectvalue"
+    LOW_HUID_ON_OFF = "low_huid_on_off"
     LOW_POWER_THRESHOLD = "low_power_threshold"
+    LOW_TEMP_ON_OFF = "low_temp_on_off"
     LUX = "lux"  # Ikuu SXSEN003PIR IP65 Motion Detector (Wi-Fi)
     MACHINEAPPOINTMENT = "MachineAppointment"
     MACHINECONTROLCMD = "MachineControlCmd"
@@ -491,6 +511,7 @@ class DPCode(StrEnum):
     NEAR_DETECTION = "near_detection"
     NETWORK_MODEL = "network_model"
     NET_STATE = "net_state"
+    NEW_FAN = "New_Fan"
     NORMAL_OPEN_SWITCH = "normal_open_switch"
     NOTIFICATION_STATUS = "notification_status"
     OCPP_TLS = "ocpp_tls"
@@ -774,6 +795,7 @@ class DPCode(StrEnum):
     TEMP_INDOOR = "temp_indoor"  # Indoor temperature in °C
     TEMP_LOW = "temp_low"
     TEMP_PERIODIC_REPORT = "temp_periodic_report"
+    TEMP_REVISE = "temp_revise"
     TEMP_SENSITIVITY = "temp_sensitivity"
     TEMP_SET = "temp_set"  # Set the temperature in °C
     TEMP_SET_F = "temp_set_f"  # Set the temperature in °F
@@ -784,6 +806,7 @@ class DPCode(StrEnum):
     TEMP_VALUE_V2 = "temp_value_v2"
     TEST = "test"
     TIM = "tim"  # Ikuu SXSEN003PIR IP65 Motion Detector (Wi-Fi)
+    TIME = "time"
     TIMER = "timer"
     TIME_FORMAT = "Time_Format"
     TIME_TOTAL = "time_total"
@@ -814,6 +837,7 @@ class DPCode(StrEnum):
     TVOC = "tvoc"
     TV_SIZE = "tv_size"
     UID = "UID"
+    UNIT = "unit"
     UNLOCK_APP = "unlock_app"
     UNLOCK_BLE = "unlock_ble"
     UNLOCK_CARD = "unlock_card"

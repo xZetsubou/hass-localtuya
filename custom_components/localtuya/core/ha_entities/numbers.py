@@ -1049,6 +1049,108 @@ NUMBERS: dict[str, tuple[LocalTuyaEntity, ...]] = {
             entity_category=EntityCategory.CONFIG,
         ),
     ),
+    # Fan controller (inline duct fan)
+    # https://github.com/xZetsubou/hass-localtuya/issues/928
+    "xfj": (
+        LocalTuyaEntity(
+            id=DPCode.FAN_SET,
+            name="Fan speed",
+            icon="mdi:fan",
+            custom_configs=localtuya_numbers(0, 10),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.BKLED,
+            name="Display brightness",
+            icon="mdi:brightness-6",
+            entity_category=EntityCategory.CONFIG,
+            custom_configs=localtuya_numbers(0, 4),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.TIME,
+            name="Timer",
+            icon="mdi:timer",
+            entity_category=EntityCategory.CONFIG,
+            custom_configs=localtuya_numbers(0, 36000, 1, 1, UnitOfTime.SECONDS),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.AUTO_HIGH_TEMP,
+            name="Auto high temperature",
+            device_class=NumberDeviceClass.TEMPERATURE,
+            entity_category=EntityCategory.CONFIG,
+            custom_configs=localtuya_numbers(
+                32, 194, unit=UnitOfTemperature.FAHRENHEIT
+            ),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.AUTO_LOW_TEMP,
+            name="Auto low temperature",
+            device_class=NumberDeviceClass.TEMPERATURE,
+            entity_category=EntityCategory.CONFIG,
+            custom_configs=localtuya_numbers(
+                32, 194, unit=UnitOfTemperature.FAHRENHEIT
+            ),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.ALARM_HIGH_TEMP,
+            name="Alarm high temperature",
+            device_class=NumberDeviceClass.TEMPERATURE,
+            entity_category=EntityCategory.CONFIG,
+            custom_configs=localtuya_numbers(
+                32, 194, unit=UnitOfTemperature.FAHRENHEIT
+            ),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.ALARM_LOW_TEMP,
+            name="Alarm low temperature",
+            device_class=NumberDeviceClass.TEMPERATURE,
+            entity_category=EntityCategory.CONFIG,
+            custom_configs=localtuya_numbers(
+                32, 194, unit=UnitOfTemperature.FAHRENHEIT
+            ),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.AUTO_HIGH_HUMID,
+            name="Auto high humidity",
+            device_class=NumberDeviceClass.HUMIDITY,
+            entity_category=EntityCategory.CONFIG,
+            custom_configs=localtuya_numbers(0, 100, unit=PERCENTAGE),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.AUTO_LOW_HUMID,
+            name="Auto low humidity",
+            device_class=NumberDeviceClass.HUMIDITY,
+            entity_category=EntityCategory.CONFIG,
+            custom_configs=localtuya_numbers(0, 100, unit=PERCENTAGE),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.ALARM_HIGH_HUMID,
+            name="Alarm high humidity",
+            device_class=NumberDeviceClass.HUMIDITY,
+            entity_category=EntityCategory.CONFIG,
+            custom_configs=localtuya_numbers(0, 100, unit=PERCENTAGE),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.ALARM_LOW_HUMID,
+            name="Alarm low humidity",
+            device_class=NumberDeviceClass.HUMIDITY,
+            entity_category=EntityCategory.CONFIG,
+            custom_configs=localtuya_numbers(0, 100, unit=PERCENTAGE),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.TEMP_REVISE,
+            name="Temperature calibration",
+            icon="mdi:thermometer-plus",
+            entity_category=EntityCategory.CONFIG,
+            custom_configs=localtuya_numbers(0, 108, unit=UnitOfTemperature.FAHRENHEIT),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.HUID_REVISE,
+            name="Humidity calibration",
+            icon="mdi:water-plus",
+            entity_category=EntityCategory.CONFIG,
+            custom_configs=localtuya_numbers(0, 108, unit=PERCENTAGE),
+        ),
+    ),
 }
 
 # Wireless Switch  # also can come as knob switch.
