@@ -134,7 +134,7 @@ class LocalTuyaWaterHeater(LocalTuyaEntity, WaterHeaterEntity):
         return self._precision
 
     @property
-    def temperature_unit(self):
+    def native_temperature_unit(self):
         """Return the unit of measurement used by the platform."""
         return config_unit(self._config.get(CONF_TEMPERATURE_UNIT))
 
@@ -154,24 +154,34 @@ class LocalTuyaWaterHeater(LocalTuyaEntity, WaterHeaterEntity):
         return self._available_modes.names + [OFF_MODE]
 
     @property
-    def current_temperature(self):
+    def native_current_temperature(self):
         """Return the current temperature."""
         return self._current_temperature
 
     @property
-    def target_temperature(self):
+    def native_target_temperature(self):
         """Return the temperature we try to reach."""
         return self._target_temperature
 
     @property
-    def target_temperature_high(self) -> float | None:
+    def native_target_temperature_high(self) -> float | None:
         """Return the highbound target temperature we try to reach."""
-        return self._attr_target_temperature_high
+        return self._attr_native_target_temperature_high
 
     @property
-    def target_temperature_low(self) -> float | None:
+    def native_target_temperature_low(self) -> float | None:
         """Return the lowbound target temperature we try to reach."""
-        return self._attr_target_temperature_low
+        return self._attr_native_target_temperature_low
+
+    # Home Assistant < 2026.11 has no native_* temperature properties.
+    if not hasattr(WaterHeaterEntity, "native_temperature_unit"):
+        temperature_unit = native_temperature_unit
+        current_temperature = native_current_temperature
+        target_temperature = native_target_temperature
+        target_temperature_high = native_target_temperature_high
+        target_temperature_low = native_target_temperature_low
+        _attr_native_target_temperature_high = None
+        _attr_native_target_temperature_low = None
 
     async def async_set_temperature(self, **kwargs):
         """Set new target temperature."""
@@ -225,12 +235,12 @@ class LocalTuyaWaterHeater(LocalTuyaEntity, WaterHeaterEntity):
         if (
             target_high := self.dp_value(CONF_TARGET_TEMPERATURE_HIGH_DP)
         ) or target_high is not None:
-            self._attr_target_temperature_high = target_high
+            self._attr_native_target_temperature_high = target_high
 
         if (
             target_low := self.dp_value(CONF_TARGET_TEMPERATURE_LOW_DP)
         ) or target_low is not None:
-            self._attr_target_temperature_low = target_low
+            self._attr_native_target_temperature_low = target_low
 
 
 async_setup_entry = partial(
