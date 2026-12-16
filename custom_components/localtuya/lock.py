@@ -96,6 +96,10 @@ class LocalTuyaLock(LocalTuyaEntity, LockEntity):
         self._state = None
         self._remote_key_dp = self._config.get(CONF_REMOTE_KEY_DP)
         self._replies: dict[str, asyncio.Future] = {}
+        # One handshake at a time: both steps address the same member, so a
+        # second unlock started meanwhile would replace the first one's code
+        # and take its reply.
+        self._remote_lock = asyncio.Lock()
 
     async def async_lock(self, **kwargs: Any) -> None:
         """Lock the lock."""
@@ -116,31 +120,50 @@ class LocalTuyaLock(LocalTuyaEntity, LockEntity):
 
     async def _async_remote_unlock(self) -> None:
         """Register a one-time code, then unlock with it."""
-        code = "".join(secrets.choice("0123456789") for _ in range(8))
+        async with self._remote_lock:
+            code = "".join(secrets.choice("0123456789") for _ in range(8))
 
-        status = await self._send_and_wait(
-            self._remote_key_dp, build_set_key_msg(code, int(time.time()))
-        )
-        if status not in (None, 0):
-            raise HomeAssistantError(
-                f"{self.name} refused the unlock code: {REMOTE_STATUS.get(status, status)}"
+            status = await self._send_and_wait(
+                self._remote_key_dp,
+                build_set_key_msg(code, int(time.time())),
+                "did not confirm the unlock code",
             )
+            if status != 0:
+                raise HomeAssistantError(
+                    f"{self.name} refused the unlock code: {REMOTE_STATUS.get(status, status)}"
+                )
 
-        status = await self._send_and_wait(self._dp_id, build_unlock_msg(code))
-        if status is None:
-            self.warning(f"{self.name}: no reply to remote unlock")
-        elif status != 0:
-            raise HomeAssistantError(
-                f"{self.name} refused to unlock: {REMOTE_STATUS.get(status, status)}"
+            status = await self._send_and_wait(
+                self._dp_id, build_unlock_msg(code), "did not confirm the unlock"
             )
+            if status != 0:
+                raise HomeAssistantError(
+                    f"{self.name} refused to unlock: {REMOTE_STATUS.get(status, status)}"
+                )
 
-    async def _send_and_wait(self, dp, value: str) -> int | None:
-        """Write a raw DP and wait for the device's reply status byte."""
-        dp = str(dp)
-        # Replies often repeat the previous value byte for byte; forget it so
-        # the reply registers as a change and reaches status_updated.
+    def _forget_reply(self, dp: str) -> None:
+        """Forget a DP's last value everywhere it is kept.
+
+        Replies often repeat the previous value byte for byte, and the
+        protocol hands its whole cache of DPs to every update. Left there, the
+        last reply would come back with the next unrelated report (the strike
+        changing state, say) and be taken for the answer to this command.
+        """
         self._status.pop(dp, None)
         self._device._status.pop(dp, None)
+        if interface := self._device._interface:
+            node = self._device._node_id or "parent"
+            interface.dps_cache.get(node, {}).pop(dp, None)
+
+    async def _send_and_wait(self, dp, value: str, unanswered: str) -> int:
+        """Write a raw DP and wait for the device's reply status byte.
+
+        No reply is a failure, not a success: the write may never have left
+        (a device that has just dropped off takes it silently), and a door
+        that may or may not have opened must not be reported as opened.
+        """
+        dp = str(dp)
+        self._forget_reply(dp)
 
         future = self.hass.loop.create_future()
         self._replies[dp] = future
@@ -148,8 +171,8 @@ class LocalTuyaLock(LocalTuyaEntity, LockEntity):
             await self._device.set_dp(value, dp)
             async with asyncio.timeout(REMOTE_REPLY_TIMEOUT):
                 return await future
-        except TimeoutError:
-            return None
+        except TimeoutError as err:
+            raise HomeAssistantError(f"{self.name} {unanswered}") from err
         finally:
             self._replies.pop(dp, None)
 
