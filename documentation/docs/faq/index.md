@@ -20,6 +20,7 @@
 
 <br>
 
+
 #### ZigBee Gateway
 !!! abstract ""
     The ZigBee gateway isn't supposed to be added unless it has more features other than just being a hub. <br>
