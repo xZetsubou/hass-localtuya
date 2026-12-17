@@ -20,13 +20,7 @@ from .const import CONF_JAMMED_DP, CONF_LOCK_STATE_DP, CONF_REMOTE_KEY_DP
 
 _LOGGER = logging.getLogger(__name__)
 
-# Code-based remote unlock (remote_no_pd_setkey + remote_no_dp_key), used by
-# access-control keypads ("mk") and many Wi-Fi locks. Both DPs are raw:
-#   set key  -> validity(1) | member(2) | start(4) | end(4) | uses(2) | code(8 ASCII)
-#   unlock   -> action(1) | member(2) | code(8 ASCII) | source(2)
-#   replies  <- status(1) | member(2) ...      status 0 = success
-# Each unlock registers a fresh one-time code, valid for a few minutes, so no
-# long-lived credential is stored anywhere.
+
 REMOTE_MEMBER_ID = 100
 REMOTE_CODE_WINDOW = 300  # seconds either side of now, allows for clock drift
 REMOTE_ACTION_UNLOCK = 0x01
@@ -96,17 +90,12 @@ class LocalTuyaLock(LocalTuyaEntity, LockEntity):
         self._state = None
         self._remote_key_dp = self._config.get(CONF_REMOTE_KEY_DP)
         self._replies: dict[str, asyncio.Future] = {}
-        # One handshake at a time: both steps address the same member, so a
-        # second unlock started meanwhile would replace the first one's code
-        # and take its reply.
+
         self._remote_lock = asyncio.Lock()
 
     async def async_lock(self, **kwargs: Any) -> None:
         """Lock the lock."""
         if self._remote_key_dp:
-            # Access controllers answer a remote *lock* (action 0) with success
-            # and then release the strike exactly like an unlock. They relock
-            # on their own, so refuse rather than open the door.
             raise HomeAssistantError(
                 f"{self.name} relocks automatically; remote lock is not supported"
             )
