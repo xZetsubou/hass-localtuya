@@ -1891,6 +1891,36 @@ SENSORS: dict[str, tuple[LocalTuyaEntity, ...]] = {
         ),
         *BATTERY_SENSORS,
     ),
+    # Fan controller (inline duct fan)
+    # https://github.com/xZetsubou/hass-localtuya/issues/928
+    "xfj": (
+        LocalTuyaEntity(
+            id=DPCode.HUMIDITY_INDOOR,
+            name="Humidity",
+            device_class=SensorDeviceClass.HUMIDITY,
+            state_class=SensorStateClass.MEASUREMENT,
+            custom_configs=localtuya_sensor(PERCENTAGE),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.TEMP_INDOOR,
+            name="Temperature",
+            device_class=SensorDeviceClass.TEMPERATURE,
+            state_class=SensorStateClass.MEASUREMENT,
+            custom_configs=localtuya_sensor(UnitOfTemperature.FAHRENHEIT),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.NEW_FAN,
+            name="Running speed",
+            icon="mdi:fan",
+            state_class=SensorStateClass.MEASUREMENT,
+        ),
+        LocalTuyaEntity(
+            id=DPCode.ALARM,
+            name="Alarm",
+            icon="mdi:alarm-light",
+            entity_category=EntityCategory.DIAGNOSTIC,
+        ),
+    ),
 }
 
 

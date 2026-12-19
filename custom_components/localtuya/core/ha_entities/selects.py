@@ -44,6 +44,9 @@ COUNT_DOWN_HOURS = {
     "6h": "6 Hours",
 }
 
+# Inverted on/off enum, e.g. fan controller `xfj` triggers (0 = on, 1 = off)
+ON_OFF_INVERTED = {"0": "On", "1": "Off"}
+
 SELECTS: dict[str, tuple[LocalTuyaEntity, ...]] = {
     # Smart panel with switches and zigbee hub ?
     # Not documented
@@ -1423,6 +1426,85 @@ SELECTS: dict[str, tuple[LocalTuyaEntity, ...]] = {
             name="Password",
             entity_category=EntityCategory.DIAGNOSTIC,
             icon="mdi:lock-question-outline",
+        ),
+    ),
+    # Fan controller (inline duct fan)
+    # https://github.com/xZetsubou/hass-localtuya/issues/928
+    "xfj": (
+        LocalTuyaEntity(
+            id=DPCode.MODE,
+            name="Mode",
+            icon="mdi:fan",
+            custom_configs=localtuya_selector(
+                {
+                    "ON": "On",
+                    "OFF": "Off",
+                    "TIMER": "Timer",
+                    "AUTO": "Auto",
+                    "ALARM": "Alarm",
+                }
+            ),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.LOCK,
+            name="Child lock",
+            icon="mdi:lock",
+            entity_category=EntityCategory.CONFIG,
+            custom_configs=localtuya_selector({"0": "Unlocked", "1": "Locked"}),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.UNIT,
+            name="Display unit",
+            entity_category=EntityCategory.CONFIG,
+            custom_configs=localtuya_selector({"0": "°F", "1": "°C"}),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.HIGH_TEMP_ON_OFF,
+            name="Auto high temperature",
+            entity_category=EntityCategory.CONFIG,
+            custom_configs=localtuya_selector(ON_OFF_INVERTED),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.HIGH_HUID_ON_OFF,
+            name="Auto high humidity",
+            entity_category=EntityCategory.CONFIG,
+            custom_configs=localtuya_selector(ON_OFF_INVERTED),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.LOW_TEMP_ON_OFF,
+            name="Auto low temperature",
+            entity_category=EntityCategory.CONFIG,
+            custom_configs=localtuya_selector(ON_OFF_INVERTED),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.LOW_HUID_ON_OFF,
+            name="Auto low humidity",
+            entity_category=EntityCategory.CONFIG,
+            custom_configs=localtuya_selector(ON_OFF_INVERTED),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.ALARM_HIGHT_ON_OFF,
+            name="Alarm high temperature",
+            entity_category=EntityCategory.CONFIG,
+            custom_configs=localtuya_selector(ON_OFF_INVERTED),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.ALARM_HUID_ON_OFF,
+            name="Alarm high humidity",
+            entity_category=EntityCategory.CONFIG,
+            custom_configs=localtuya_selector(ON_OFF_INVERTED),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.ALARM_LOWT_ON_OFF,
+            name="Alarm low temperature",
+            entity_category=EntityCategory.CONFIG,
+            custom_configs=localtuya_selector(ON_OFF_INVERTED),
+        ),
+        LocalTuyaEntity(
+            id=DPCode.ALARM_LOWHU_ON_OFF,
+            name="Alarm low humidity",
+            entity_category=EntityCategory.CONFIG,
+            custom_configs=localtuya_selector(ON_OFF_INVERTED),
         ),
     ),
 }
