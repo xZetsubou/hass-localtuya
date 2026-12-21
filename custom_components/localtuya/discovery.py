@@ -159,7 +159,7 @@ def _receiver_for_loop(loop):
 class TuyaDiscovery(asyncio.DatagramProtocol):
     """Datagram handler listening for Tuya broadcast messages."""
 
-    def __init__(self, callback=None, *, hass):
+    def __init__(self, callback=None, *, hass=None):
         """Initialize a new BaseDiscovery."""
         self.devices = {}
         self._listeners = []
@@ -180,6 +180,9 @@ class TuyaDiscovery(asyncio.DatagramProtocol):
         )
         self._listeners = await asyncio.gather(listener, encrypted_listener)
         _LOGGER.debug("Listening to broadcasts on UDP ports 6666, 6667")
+        # Preserve passive discovery when no HA context is supplied.
+        if self._hass is None:
+            return
 
         receiver = _receiver_for_loop(loop)
         try:
@@ -213,7 +216,9 @@ class TuyaDiscovery(asyncio.DatagramProtocol):
                         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
                         sock.bind((source, 0))
                         sock.setblocking(False)
-                        await loop.sock_sendto(sock, packet, (broadcast, DISCOVERY_PORT))
+                        await loop.sock_sendto(
+                            sock, packet, (broadcast, DISCOVERY_PORT)
+                        )
                     _LOGGER.debug(
                         "Sent active discovery request %s/%s from %s to %s:%s",
                         attempt + 1,
@@ -282,7 +287,7 @@ class TuyaDiscovery(asyncio.DatagramProtocol):
             self._callback(device)
 
 
-async def discover(hass):
+async def discover(hass=None):
     """Discover and return devices on local network."""
     discovery = TuyaDiscovery(hass=hass)
     try:

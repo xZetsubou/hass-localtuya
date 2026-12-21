@@ -50,8 +50,7 @@ def load_discovery():
     modules[parser.__name__] = parser
     modules[const.__name__] = const
     path = (
-        Path(__file__).resolve().parents[1]
-        / "custom_components/localtuya/discovery.py"
+        Path(__file__).resolve().parents[1] / "custom_components/localtuya/discovery.py"
     )
     spec = importlib.util.spec_from_file_location(name + ".discovery", path)
     module = importlib.util.module_from_spec(spec)
@@ -128,7 +127,11 @@ class AsyncDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             adapter(("172.30.32.1", 23), enabled=False),
             adapter(("172.30.233.1", 24), enabled=False),
         ]
-        with patch.object(discovery.network, "async_get_adapters", new=AsyncMock(return_value=adapters)) as get:
+        with patch.object(
+            discovery.network,
+            "async_get_adapters",
+            new=AsyncMock(return_value=adapters),
+        ) as get:
             targets = await discovery._get_broadcast_targets(hass)
             get.assert_awaited_once_with(hass)
         self.assertEqual(targets, [("192.168.50.12", "192.168.50.255")])
@@ -136,7 +139,11 @@ class AsyncDiscoveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_adapter_failure_preserves_passive_state(self):
         client = discovery.TuyaDiscovery(hass=object())
         with (
-            patch.object(discovery.network, "async_get_adapters", new=AsyncMock(side_effect=OSError("network unavailable"))),
+            patch.object(
+                discovery.network,
+                "async_get_adapters",
+                new=AsyncMock(side_effect=OSError("network unavailable")),
+            ),
             self.assertLogs(discovery._LOGGER, level="WARNING"),
             patch.object(discovery, "_discovery_packet") as packet,
         ):
@@ -180,11 +187,16 @@ class AsyncDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             with (
                 patch.object(discovery, "DISCOVERY_PORT", port),
                 patch.object(discovery, "PROBE_COUNT", 1),
-                patch.object(discovery, "_get_broadcast_targets",
-                             return_value=[("127.0.0.1", "127.0.0.1")]),
+                patch.object(
+                    discovery,
+                    "_get_broadcast_targets",
+                    return_value=[("127.0.0.1", "127.0.0.1")],
+                ),
             ):
                 await client._active_discovery()
-                packet, address = await asyncio.wait_for(loop.sock_recvfrom(sock, 1024), 2)
+                packet, address = await asyncio.wait_for(
+                    loop.sock_recvfrom(sock, 1024), 2
+                )
             self.assertEqual(packet, b"request")
             self.assertEqual(address[0], "127.0.0.1")
 
@@ -195,8 +207,11 @@ class AsyncDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         second = Mock()
         loop = asyncio.get_running_loop()
         with (
-            patch.object(loop, "create_datagram_endpoint",
-                         new=AsyncMock(side_effect=[(first, client), (second, client)])),
+            patch.object(
+                loop,
+                "create_datagram_endpoint",
+                new=AsyncMock(side_effect=[(first, client), (second, client)]),
+            ),
             patch.object(discovery, "_receiver_for_loop", return_value=fake_receiver),
             self.assertLogs(discovery._LOGGER, level="WARNING"),
         ):
