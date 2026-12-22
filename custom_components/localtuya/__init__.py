@@ -207,7 +207,7 @@ async def async_setup(hass: HomeAssistant, config: dict):
         schema=SERVICE_UPDATE_DPS_SCHEMA,
     )
 
-    discovery = TuyaDiscovery(_device_discovered)
+    discovery = TuyaDiscovery(_device_discovered, hass=hass)
     try:
         await discovery.start()
         hass.data[DOMAIN][DATA_DISCOVERY] = discovery

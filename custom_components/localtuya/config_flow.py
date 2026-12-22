@@ -376,7 +376,7 @@ class LocalTuyaOptionsFlowHandler(OptionsFlow):
         if data and DATA_DISCOVERY in data:
             self.discovered_devices = data[DATA_DISCOVERY].devices
         else:
-            self.discovered_devices, errors = await discover_devices()
+            self.discovered_devices, errors = await discover_devices(self.hass)
 
         allDevices = mergeDevicesList(
             self.discovered_devices, self.cloud_data.device_list
@@ -969,12 +969,12 @@ async def setup_localtuya_devices(
     return devices, fails
 
 
-async def discover_devices() -> tuple[dict[str, dict], dict[str, str]]:
+async def discover_devices(hass) -> tuple[dict[str, dict], dict[str, str]]:
     """Start discovering Tuya devices within the network"""
     errors = {}
     discovered_devices = {}
     try:
-        discovered_devices = await discover()
+        discovered_devices = await discover(hass)
     except OSError as ex:
         if ex.errno == errno.EADDRINUSE:
             errors["base"] = "address_in_use"
