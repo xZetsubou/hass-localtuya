@@ -252,12 +252,20 @@ class TuyaDevice(TuyaListener, ContextualLogger):
                     # Reset the interface
                     await self._interface.reset(reset_dpids, cid=self._node_id)
 
-                self.debug("Retrieving initial state")
-                status = await self._interface.status(cid=self._node_id)
-                if status is None:
-                    raise Exception("Failed to retrieve status")
+                if (
+                    not self.is_subdevice
+                    and "0" in self._device_config.manual_dps.split(",")
+                ):
+                    self.debug(
+                        "Passive device (manual DPS 0): skipping initial status query"
+                    )
+                else:
+                    self.debug("Retrieving initial state")
+                    status = await self._interface.status(cid=self._node_id)
+                    if status is None:
+                        raise Exception("Failed to retrieve status")
 
-                self.status_updated(status)
+                    self.status_updated(status)
             except (UnicodeDecodeError, DecodeError) as e:
                 self.exception(f"Handshake with {host} failed: due to {type(e)}: {e}")
                 await self.abort_connect()

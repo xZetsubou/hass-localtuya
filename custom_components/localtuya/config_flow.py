@@ -1342,7 +1342,11 @@ async def validate_input(entry_runtime: HassLocalTuyaData, data):
 
     # Indicate an error if no datapoints found as the rest of the flow
     # won't work in this case
-    if not bypass_connection and error:
+    # Passive/write-only devices (manual DPS includes 0) may not answer the
+    # DPS detection query; a completed handshake is enough to proceed.
+    if not bypass_connection and error and not (
+        bypass_handshake and interface is not None and isinstance(error, TimeoutError)
+    ):
         raise error
     # If bypass handshake. otherwise raise failed to make handshake with device.
     # --- Cloud: We will use the DPS found on cloud if exists.
