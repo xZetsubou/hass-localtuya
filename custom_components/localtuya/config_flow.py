@@ -1245,12 +1245,30 @@ async def validate_input(entry_runtime: HassLocalTuyaData, data):
                         # Set the conf_protocol to the worked version to return it and update self.device_data.
                         logger.info(f"Detected DPS: {detected_dps}")
                         conf_protocol = version
+                        # Clear the error left by a previous failed version, otherwise
+                        # the check below would raise it even though this one worked.
+                        error = None
                         break
 
                 # If connection to host is failed raise wrong address.
                 except ConnectionAbortedError:
                     # Protocol mismatch (e.g. v3.4 negotiation against v3.5 device);
                     # keep trying other versions.
+                    continue
+                except TimeoutError as ex:
+                    # The handshake or the DPS detection timed out: most likely this
+                    # is not the protocol version the device speaks. On Python 3.11+
+                    # TimeoutError is a subclass of OSError, so it has to be handled
+                    # before the OSError branch, otherwise "auto" would abort on the
+                    # first version instead of trying the remaining ones.
+                    logger.debug("Protocol %s timed out: %s", version, ex)
+                    error = ex
+                    if not auto_protocol:
+                        # Keep the previous behaviour for a fixed protocol version.
+                        break
+                    if interface is not None:
+                        await interface.close()
+                        interface = None
                     continue
                 except (OSError, ValueError) as ex:
                     logger.error(f"Connection failed! {ex}")
@@ -1324,7 +1342,17 @@ async def validate_input(entry_runtime: HassLocalTuyaData, data):
 
     # Indicate an error if no datapoints found as the rest of the flow
     # won't work in this case
-    if not bypass_connection and error:
+    # Passive/write-only devices (manual DPS includes 0) may not answer the
+    # DPS detection query; a completed handshake is enough to proceed.
+    if (
+        not bypass_connection
+        and error
+        and not (
+            bypass_handshake
+            and interface is not None
+            and isinstance(error, TimeoutError)
+        )
+    ):
         raise error
     # If bypass handshake. otherwise raise failed to make handshake with device.
     # --- Cloud: We will use the DPS found on cloud if exists.
