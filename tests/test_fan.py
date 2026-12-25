@@ -2,6 +2,7 @@
 
 from . import *
 import math
+from unittest.mock import AsyncMock, Mock
 from custom_components.localtuya.fan import LocalTuyaFan, DOMAIN as PLATFORM_DOMAIN
 from homeassistant.util.percentage import (
     int_states_in_range,
@@ -78,6 +79,15 @@ async def test_fan():
 
     assert percentage_to_ranged_value(speed_range, 100) == 6
     assert math.ceil(percentage_to_ranged_value(speed_range, 1)) == 1
+
+    # Speed is written back in the type the DP reports.
+    device.set_dp = AsyncMock()
+    entity_1.schedule_update_ha_state = Mock()
+    for reported, sent in ((4, 5), ("4", "5")):
+        device.status_updated({**status, "3": reported})
+        await entity_1.async_set_percentage(80)
+        device.set_dp.assert_called_once_with(sent, "3")
+        device.set_dp.reset_mock()
 
     # Order speed.
     speed_range = entity_2._ordered_list

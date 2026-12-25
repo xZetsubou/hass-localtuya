@@ -145,12 +145,13 @@ class LocalTuyaFan(LocalTuyaEntity, FanEntity):
                     percentage_to_ordered_list_item(self._ordered_list, percentage),
                 )
             else:
+                speed = int(
+                    math.ceil(percentage_to_ranged_value(self._speed_range, percentage))
+                )
+                if isinstance(self.dp_value(CONF_FAN_SPEED_CONTROL), str):
+                    speed = str(speed)
                 await self._device.set_dp(
-                    int(
-                        math.ceil(
-                            percentage_to_ranged_value(self._speed_range, percentage)
-                        )
-                    ),
+                    speed,
                     self._config.get(CONF_FAN_SPEED_CONTROL),
                 )
                 _LOGGER.debug(
