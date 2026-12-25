@@ -85,3 +85,5 @@ FANS["fsd"] = FANS["fs"]
 FANS["fskg"] = FANS["fs"]
 # Air Purifier
 FANS["kj"] = FANS["fs"]
+# Ceiling Light with fan. Not "fs": its generic "switch" code would match lights without a fan.
+FANS["xdd"] = FANS["tdq"]
