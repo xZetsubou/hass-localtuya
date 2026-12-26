@@ -1,8 +1,12 @@
+import pytest
+
 from . import *
 from custom_components.localtuya.core.ha_entities import (
     gen_localtuya_entities,
+    get_dp_values,
     DATA_PLATFORMS,
 )
+from custom_components.localtuya.core.ha_entities.base import CLOUD_VALUE
 from custom_components.localtuya.const import PLATFORMS
 
 
@@ -213,6 +217,19 @@ async def test_auto_configure():
     category = COVER_DEVICE_DATA["device_cloud_info"]["category"]
     entities = gen_localtuya_entities(COVER_DEVICE_DATA["device_config"], category)
     assert len(entities) > 4
+
+
+@pytest.mark.parametrize("dp_type", ["Integer", "value", None])
+async def test_integer_dp_values_type_names(dp_type):
+    dp_data = {"values": '{"type": "value", "max": 6, "min": 1, "scale": 0, "step": 1}'}
+    if dp_type:
+        dp_data["type"] = dp_type
+
+    values = get_dp_values(
+        "105", {"105": dp_data}, CLOUD_VALUE(100, "fan_speed_control", "max")
+    )
+    assert values["min"] == 1
+    assert values["max"] == 6
 
 
 # T12-Wifi-II card+PIN keypad (category "mk"). Push-only raw DPs: the device
