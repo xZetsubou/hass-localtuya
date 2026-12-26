@@ -242,3 +242,47 @@ async def test_auto_configure_access_control_keypad():
     assert str(lock["id"]) == "9"
     assert str(lock["remote_key_dp"]) == "8"
     assert str(lock["lock_state_dp"]) == "35"
+
+
+# Westinghouse Laguna: ceiling fan with light (category "xdd").
+CEILING_FAN_DPS = [
+    "20 ( code: switch_led , value: True )",
+    "21 ( code: work_mode , value: white )",
+    "22 ( code: bright_value , value: 1000 )",
+    "23 ( code: temp_value , value: 0 )",
+    "101 ( code: fan_beep , value: False )",
+    "104 ( code: fan_direction , value: reverse )",
+    "105 ( code: fan_speed , value: 5 )",
+    "106 ( code: fan_mode , value: fresh )",
+    "107 ( code: fan_switch , value: True )",
+]
+
+
+async def test_auto_configure_ceiling_light_with_fan():
+    entities = gen_localtuya_entities(
+        {
+            "friendly_name": "Ceiling Fan",
+            "dps_strings": CEILING_FAN_DPS,
+        },
+        "xdd",
+    )
+    assert {e["id"]: e["platform"] for e in entities} == {"20": "light", "107": "fan"}
+
+    fan = next(e for e in entities if e["platform"] == "fan")
+    assert fan["fan_speed_control"] == "105"
+    assert fan["fan_direction"] == "104"
+
+
+async def test_auto_configure_ceiling_light_without_fan():
+    entities = gen_localtuya_entities(
+        {
+            "friendly_name": "Ceiling Light",
+            "dps_strings": [
+                "1 ( code: switch , value: True )",
+                "20 ( code: switch_led , value: True )",
+                "22 ( code: bright_value , value: 1000 )",
+            ],
+        },
+        "xdd",
+    )
+    assert [e["platform"] for e in entities] == ["light"]
