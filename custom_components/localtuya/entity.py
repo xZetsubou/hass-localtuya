@@ -180,7 +180,8 @@ class LocalTuyaEntity(RestoreEntity, pytuya.ContextualLogger):
                 self._loaded = True
                 self.connection_made()
 
-            if status != last_status:
+            # A device without datapoints reconnects with an empty status.
+            if status != last_status or not status:
                 if status:
                     self.status_updated()
 
