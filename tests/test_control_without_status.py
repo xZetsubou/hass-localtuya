@@ -143,6 +143,8 @@ class MotorTests(unittest.IsolatedAsyncioTestCase):
                     if hasattr(self, "push_sequence"):
                         reply(8, b'{"dps":{"1":"open","3":30}}', sequence=self.push_sequence)
                     reply(cmd, self.reply, int(self.reply == QUERY_ERROR))
+                elif cmd == 13 and getattr(self, "reject_retry", False):
+                    reply(cmd, QUERY_ERROR, 1)
                 elif cmd == 9 and self.heartbeat:
                     reply(cmd)
                 elif cmd == 7:
@@ -196,10 +198,30 @@ class MotorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.controls, [{"1": "open"}])
         self.assertTrue(self.device.connected)
 
+    async def test_both_queries_rejected(self):
+        self.reject_retry = True
+        await self.connect(pending=True)
+        self.assertEqual(self.commands[:2], [10, 13])
+        self.assertTrue(self.device.control_without_status)
+        self.assertEqual(self.controls, [])
+        await self.cover.async_open_cover()
+        await self.wait_until(lambda: (True, 100) in self.writes)
+        self.assertEqual(self.controls, [{"1": "open"}])
+        self.assertFalse(self.device.control_without_status)
+
+    async def test_null_is_not_a_query_rejection(self):
+        self.reply = b"null"
+        with self.assertLogs(coordinator.__name__, "ERROR"):
+            await self.connect()
+        self.assertFalse(self.device.control_without_status)
+        self.assertFalse(self.controls)
+
     async def test_controls_without_position(self):
         await self.connect()
         await self.cover.async_stop_cover()
+        before = len(self.writes)
         await self.cover.async_set_cover_position(position=65)
+        self.assertGreater(len(self.writes), before)
         await self.cover.async_close_cover()
         self.assertEqual(self.controls, [{"1": "stop"}, {"2": 65}, {"1": "close"}])
         self.assertTrue(self.device.connected)

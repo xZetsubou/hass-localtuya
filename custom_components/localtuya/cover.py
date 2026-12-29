@@ -149,11 +149,11 @@ class LocalTuyaCover(LocalTuyaEntity, CoverEntity):
 
     @property
     def _position(self):
-        """Keep the legacy default except when connected without status."""
+        """An opted-in cover needs position evidence even after status resumes."""
         if (
             self._current_cover_position is None
             and not self.has_config(CONF_CURRENT_POSITION_DP)
-            and not self._device.control_without_status
+            and not self._device.allow_control_without_status
         ):
             return 0
         return self._current_cover_position
@@ -367,6 +367,7 @@ class LocalTuyaCover(LocalTuyaEntity, CoverEntity):
         if action == STATE_SET_CMD and position is not None:
             curr_pos = self.current_cover_position
             if curr_pos is None:
+                self.schedule_update_ha_state()
                 return
             self._set_new_position = position
             pos_diff = position - curr_pos

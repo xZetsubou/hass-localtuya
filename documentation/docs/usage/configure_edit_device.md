@@ -34,8 +34,10 @@ or discovery. If neither is available, check the configured command set.
 For example, select **FZ, ZZ and STOP** for a motor that requires uppercase
 commands. No command is sent to detect the format.
 
-The fallback accepts a timeout or a valid empty datapoint map. A malformed
-reply fails the connection attempt.
+The fallback accepts a timeout, an explicit query rejection or a valid empty
+datapoint map. A malformed reply fails the connection attempt. A timeout can
+also mean the local key is wrong. Availability alone does not confirm that
+the device accepted a command.
 
 This option is off by default. It excludes sub-devices and devices with a
 configured sleep time. It cannot help devices that are offline.

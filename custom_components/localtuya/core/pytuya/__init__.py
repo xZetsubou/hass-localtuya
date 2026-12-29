@@ -804,7 +804,7 @@ class TuyaProtocol(asyncio.Protocol, ContextualLogger):
             # to a HEART_BEAT or CONTROL or CONTROL_NEW command: consider them an ACK
             self.debug(f"ACK received for command {real_cmd}: ignoring: {msg.seqno}")
             return None
-        payload = self._decode_payload(msg.payload)
+        payload = self._decode_payload(msg.payload, strict_query=strict_query)
 
         # Perform a new exchange (once) if we switched device type
         if dev_type != self.dev_type:
@@ -945,7 +945,7 @@ class TuyaProtocol(asyncio.Protocol, ContextualLogger):
         else:
             self.dps_to_request.update({str(index): None for index in dp_indicies})
 
-    def _decode_payload(self, payload):
+    def _decode_payload(self, payload, *, strict_query=False):
         cipher = AESCipher(self.local_key)
 
         if self.version == 3.4:
@@ -1007,6 +1007,9 @@ class TuyaProtocol(asyncio.Protocol, ContextualLogger):
                         "'data unvalid' error detected: switching to dev_type %r",
                         self.dev_type,
                     )
+                # The device explicitly rejected the query but decoded it.
+                if strict_query and payload.strip() == "data unvalid":  # codespell:ignore
+                    return {"dps": {}}
                 return None
         elif not payload.startswith(b"{"):
             self.debug("Unexpected payload=%r", payload)
@@ -1027,6 +1030,9 @@ class TuyaProtocol(asyncio.Protocol, ContextualLogger):
             #         f"[{self.id}]: could not decrypt data: wrong local_key? (exception: {ex}, payload: {payload})"
             #     )
             # json_payload = self.error_json(ERR_JSON, payload)
+
+        if strict_query and not isinstance(json_payload, dict):
+            raise parser.DecodeError("Invalid initial status payload")
 
         # v3.4 stuffs it into {"data":{"dps":{"1":true}}, ...}
         if (

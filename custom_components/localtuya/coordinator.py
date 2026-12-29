@@ -643,6 +643,10 @@ class TuyaDevice(TuyaListener, ContextualLogger):
             # Fake gateways are only used to pass commands no need to update status.
             return
 
+        # Never enable restoration during the initial query, even if a push
+        # arrives before the reply.
+        if status and not self.is_connecting:
+            self.control_without_status = False
         self._last_update_time = time.monotonic()
         self._handle_event(self._status, status)
         self._status.update(status)
