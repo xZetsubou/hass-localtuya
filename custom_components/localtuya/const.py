@@ -62,6 +62,7 @@ CONF_PROTOCOL_VERSION = "protocol_version"
 CONF_NODE_ID = "node_id"
 CONF_GATEWAY_ID = "gateway_id"
 CONF_DPS_STRINGS = "dps_strings"
+CONF_CONTROL_WITHOUT_STATUS = "control_without_status"
 CONF_MODEL = "model"
 CONF_PRODUCT_KEY = "product_key"
 CONF_PRODUCT_NAME = "product_name"
@@ -271,6 +272,13 @@ class DictSelector:
 
     def __repr__(self) -> str:
         return "valid" if self.tuya_ha else ""
+
+
+def control_product(device: dict) -> str | None:
+    """Return the selectable product key for a direct, always-on device."""
+    if device.get(CONF_NODE_ID) or device.get(CONF_DEVICE_SLEEP_TIME):
+        return None
+    return device.get(CONF_PRODUCT_KEY)
 
 
 @dataclass

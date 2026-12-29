@@ -755,6 +755,8 @@ class TuyaProtocol(asyncio.Protocol, ContextualLogger):
         dps: dict = None,
         nodeID: str = None,
         payload: dict = None,
+        *,
+        strict_query=False,
     ):
         """Send and receive a message, returning response from device."""
         if not self.is_connected:
@@ -802,7 +804,7 @@ class TuyaProtocol(asyncio.Protocol, ContextualLogger):
             # to a HEART_BEAT or CONTROL or CONTROL_NEW command: consider them an ACK
             self.debug(f"ACK received for command {real_cmd}: ignoring: {msg.seqno}")
             return None
-        payload = self._decode_payload(msg.payload)
+        payload = self._decode_payload(msg.payload, strict_query=strict_query)
 
         # Perform a new exchange (once) if we switched device type
         if dev_type != self.dev_type:
@@ -812,12 +814,29 @@ class TuyaProtocol(asyncio.Protocol, ContextualLogger):
                 dev_type,
                 self.dev_type,
             )
-            return await self.exchange(command, dps, nodeID=nodeID)
+            return await self.exchange(
+                command, dps, nodeID=nodeID, strict_query=strict_query
+            )
+        if strict_query and msg.cmd == CMDType.STATUS:
+            # The dispatcher already handled this push. It shared the query's
+            # sequence number, but cannot authorise state restoration.
+            if isinstance(payload, dict) and isinstance(payload.get("dps"), dict):
+                return {"dps": {}}
         return payload
 
-    async def status(self, cid=None):
+    async def status(self, cid=None, *, strict=False):
         """Return device status."""
-        status: dict = await self.exchange(command=CMDType.DP_QUERY, nodeID=cid)
+        status: dict = await self.exchange(
+            command=CMDType.DP_QUERY, nodeID=cid, strict_query=strict
+        )
+
+        # A decoder error must not look like a valid empty status.
+        if strict:
+            if not isinstance(status, dict) or not isinstance(status.get("dps"), dict):
+                raise parser.DecodeError("Invalid initial status response")
+            if not status["dps"]:
+                # An unsolicited update may already have populated the cache.
+                return {}
 
         self.dps_cache.setdefault("parent", {})
         if status and "dps" in status:
@@ -926,7 +945,7 @@ class TuyaProtocol(asyncio.Protocol, ContextualLogger):
         else:
             self.dps_to_request.update({str(index): None for index in dp_indicies})
 
-    def _decode_payload(self, payload):
+    def _decode_payload(self, payload, *, strict_query=False):
         cipher = AESCipher(self.local_key)
 
         if self.version == 3.4:
@@ -981,13 +1000,17 @@ class TuyaProtocol(asyncio.Protocol, ContextualLogger):
                     self.debug("payload was not string type and decoding failed")
                     return self.error_json(ERR_JSON, payload)
 
-            if "data unvalid" in payload:  # codespell:ignore
+            rejection = "data unvalid"  # codespell:ignore
+            if rejection in payload:
                 if self.version == 3.3:
                     self.dev_type = "type_0d"
                     self.debug(
                         "'data unvalid' error detected: switching to dev_type %r",
                         self.dev_type,
                     )
+                # The device explicitly rejected the query but decoded it.
+                if strict_query and payload.strip() == rejection:
+                    return {"dps": {}}
                 return None
         elif not payload.startswith(b"{"):
             self.debug("Unexpected payload=%r", payload)
@@ -1008,6 +1031,9 @@ class TuyaProtocol(asyncio.Protocol, ContextualLogger):
             #         f"[{self.id}]: could not decrypt data: wrong local_key? (exception: {ex}, payload: {payload})"
             #     )
             # json_payload = self.error_json(ERR_JSON, payload)
+
+        if strict_query and not isinstance(json_payload, dict):
+            raise parser.DecodeError("Invalid initial status payload")
 
         # v3.4 stuffs it into {"data":{"dps":{"1":true}}, ...}
         if (

@@ -14,9 +14,11 @@ from homeassistant.components.cover import (
     DEVICE_CLASSES_SCHEMA,
 )
 from homeassistant.const import CONF_DEVICE_CLASS
+from homeassistant.exceptions import HomeAssistantError
 from .config_flow import col_to_select
 from .entity import LocalTuyaEntity, async_setup_entry
 from .const import (
+    ATTR_STATE,
     CONF_COMMANDS_SET,
     CONF_CURRENT_POSITION_DP,
     CONF_POSITION_INVERTED,
@@ -44,6 +46,8 @@ COVER_COMMANDS = {
     "ON, OFF and Stop": "on_off_stop",
     "fz, zz and Stop": "fz_zz_stop",
     "zz, fz and Stop": "zz_fz_stop",
+    "FZ, ZZ and STOP": "FZ_ZZ_STOP",
+    "ZZ, FZ and STOP": "ZZ_FZ_STOP",
     "1, 2 and 3": "1_2_3",
     "0, 1 and 2": "0_1_2",
 }
@@ -93,13 +97,21 @@ class LocalTuyaCover(LocalTuyaEntity, CoverEntity):
         commands_set = DEF_CMD_SET
         if self.has_config(CONF_COMMANDS_SET):
             commands_set = self._config[CONF_COMMANDS_SET]
-        self._open_cmd = commands_set.split("_")[0]
-        self._close_cmd = commands_set.split("_")[1]
-        self._stop_cmd = commands_set.split("_")[2]
+        self._commands = commands_set.split("_")
+        self._open_cmd, self._close_cmd, self._stop_cmd = self._commands
+        if device.allow_control_without_status:
+            # Discovery can be the only evidence of command format at cold start.
+            for item in self._device_config.dps_strings or []:
+                if item.startswith(f"{switchid} ") and "value:" in item:
+                    sample = item.partition("value:")[2].split(",")[0].strip(" )")
+                    if sample in ("True", "False"):
+                        sample = sample == "True"
+                    self._set_command_format(sample)
+                    break
         self._timer_start = time.time()
         self._state = None
         self._previous_state = None
-        self._current_cover_position = 0
+        self._current_cover_position = None
         self._current_state_action = STATE_STOPPED  # Default.
         self._set_new_position = int | None
         self._stop_switch = self._config.get(CONF_STOP_SWITCH_DP)
@@ -120,14 +132,14 @@ class LocalTuyaCover(LocalTuyaEntity, CoverEntity):
     def _current_state(self) -> str:
         """Return the current state of the cover."""
         state = self._current_state_action
-        curr_pos = self._current_cover_position
+        curr_pos = self._position
 
         # Reset STATE when cover is fully closed or fully opened.
         if (state == STATE_CLOSING and curr_pos == 0) or (
             state == STATE_OPENING and curr_pos == 100
         ):
             self._current_state_action = STATE_STOPPED
-        if state in (STATE_SET_CLOSING, STATE_SET_OPENING):
+        if curr_pos is not None and state in (STATE_SET_CLOSING, STATE_SET_OPENING):
             set_pos = self._set_new_position
             # Reset state when cover reached the position.
             if curr_pos - set_pos < 5 and curr_pos - set_pos >= -5:
@@ -136,11 +148,22 @@ class LocalTuyaCover(LocalTuyaEntity, CoverEntity):
         return self._current_state_action
 
     @property
+    def _position(self):
+        """An opted-in cover needs position evidence even after status resumes."""
+        if (
+            self._current_cover_position is None
+            and not self.has_config(CONF_CURRENT_POSITION_DP)
+            and not self._device.allow_control_without_status
+        ):
+            return 0
+        return self._current_cover_position
+
+    @property
     def current_cover_position(self):
         """Return current cover position in percent."""
         if self._config[CONF_POSITIONING_MODE] == MODE_NONE:
             return None
-        return self._current_cover_position
+        return self._position
 
     @property
     def is_opening(self):
@@ -155,14 +178,23 @@ class LocalTuyaCover(LocalTuyaEntity, CoverEntity):
     @property
     def is_closed(self):
         """Return if the cover is closed or not."""
+        if self._position is None:
+            return None
         if isinstance(self._open_cmd, bool):
-            return self._current_cover_position == 0
+            return self._position == 0
         if self._config[CONF_POSITIONING_MODE] == MODE_NONE:
             return None
         return self.current_cover_position == 0 and self._current_state == STATE_STOPPED
 
     async def async_set_cover_position(self, **kwargs):
         """Move the cover to a specific position."""
+        if (
+            self._config[CONF_POSITIONING_MODE] == MODE_TIME_BASED
+            and self.current_cover_position is None
+        ):
+            raise HomeAssistantError(
+                "Cannot set a timed position while the current position is unknown"
+            )
         # Update device values IF the device is moving at the moment.
         if self._current_state != STATE_STOPPED:
             await self.async_stop_cover()
@@ -254,31 +286,34 @@ class LocalTuyaCover(LocalTuyaEntity, CoverEntity):
 
     def status_restored(self, stored_state):
         """Restore the last stored cover status."""
+        if self._device.allow_control_without_status:
+            self._set_command_format(stored_state.attributes.get(ATTR_STATE))
         if self._config[CONF_POSITIONING_MODE] == MODE_TIME_BASED:
             stored_pos = stored_state.attributes.get("current_position")
             if stored_pos is not None:
                 self._current_cover_position = stored_pos
                 self.debug("Restored cover position %s", self._current_cover_position)
 
-    def connection_made(self):
-        super().connection_made()
-
-        match self.dp_value(self._dp_id):
-            case str() as i if i.isupper():
-                self._open_cmd = self._open_cmd.upper()
-                self._close_cmd = self._close_cmd.upper()
-                self._stop_cmd = self._stop_cmd.upper()
-            case bool():
-                self._open_cmd = True
-                self._close_cmd = False
+    def _set_command_format(self, sample):
+        """Use the command type and case reported by this cover."""
+        if isinstance(sample, bool):
+            self._open_cmd, self._close_cmd = True, False
+        elif isinstance(sample, str) and sample.isupper():
+            self._open_cmd, self._close_cmd, self._stop_cmd = (
+                cmd.upper() for cmd in self._commands
+            )
+        elif isinstance(sample, str) and sample in self._commands:
+            self._open_cmd, self._close_cmd, self._stop_cmd = self._commands
 
     def status_updated(self):
         """Device status was updated."""
         self._previous_state = self._state
         self._state = self.dp_value(self._dp_id)
+        if self._previous_state is None:
+            self._set_command_format(self._state)
 
-        if self.has_config(CONF_CURRENT_POSITION_DP):
-            curr_pos = self.dp_value(CONF_CURRENT_POSITION_DP)
+        curr_pos = self.dp_value(CONF_CURRENT_POSITION_DP)
+        if self.has_config(CONF_CURRENT_POSITION_DP) and curr_pos is not None:
             if isinstance(curr_pos, (bool, str)):
                 closed = curr_pos in (True, "fully_close")
                 stopped = (
@@ -295,23 +330,22 @@ class LocalTuyaCover(LocalTuyaEntity, CoverEntity):
             self._config[CONF_POSITIONING_MODE] == MODE_TIME_BASED
             and self._state != self._previous_state
         ):
-            if self._previous_state != self._stop_cmd:
-                # the state has changed, and the cover was moving
-                time_diff = time.time() - self._timer_start
-                pos_diff = round(time_diff / self._config[CONF_SPAN_TIME] * 100.0)
-                if self._previous_state == self._close_cmd:
-                    pos_diff = -pos_diff
-                self._current_cover_position = min(
-                    100, max(0, self._current_cover_position + pos_diff)
-                )
-
-                change = "stopped" if self._state == self._stop_cmd else "inverted"
-                self.debug(
-                    "Movement %s after %s sec., position difference %s",
-                    change,
-                    time_diff,
-                    pos_diff,
-                )
+            if self._previous_state in (self._open_cmd, self._close_cmd):
+                elapsed = time.time() - self._timer_start
+                span = self._config[CONF_SPAN_TIME]
+                closing = self._previous_state == self._close_cmd
+                if self._position is not None:
+                    delta = round(elapsed / span * 100.0)
+                    position = self._position + (-delta if closing else delta)
+                    self._current_cover_position = min(100, max(0, position))
+                elif (
+                    not self.has_config(CONF_CURRENT_POSITION_DP)
+                    and self._state == self._stop_cmd
+                    and elapsed >= span
+                ):
+                    # Only a full timed run establishes an estimated endpoint.
+                    self._current_cover_position = 0 if closing else 100
+                self.debug("Timed movement lasted %s seconds", elapsed)
 
             # store the time of the last movement change
             self._timer_start = time.time()
@@ -332,6 +366,9 @@ class LocalTuyaCover(LocalTuyaEntity, CoverEntity):
         # Set position cmd, check if target position weither close or open
         if action == STATE_SET_CMD and position is not None:
             curr_pos = self.current_cover_position
+            if curr_pos is None:
+                self.schedule_update_ha_state()
+                return
             self._set_new_position = position
             pos_diff = position - curr_pos
             # Prevent stuck state when interrupted on middle of cmd
