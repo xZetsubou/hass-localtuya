@@ -82,13 +82,22 @@ with patch.dict(sys.modules):
     coordinator, cover, flow, protocol = load_integration()
 
 FIELD = "control_without_status"
+# Exact error payload sent by the motor.
+QUERY_ERROR = b"data unvalid"  # codespell:ignore
 
 
 class MotorTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        # tests.init replaces both functions globally. The motor needs real I/O.
+        self.enterContext(patch.object(asyncio, "create_task", asyncio.tasks.create_task))
+        self.enterContext(
+            patch.object(asyncio, "get_running_loop", asyncio.events.get_running_loop)
+        )
+
     async def asyncSetUp(self):
         self.commands = []
         self.controls = []
-        self.reply = b"data unvalid"
+        self.reply = QUERY_ERROR
         self.heartbeat = True
         self.connections = 0
         key = os.urandom(8).hex()
@@ -128,7 +137,7 @@ class MotorTests(unittest.IsolatedAsyncioTestCase):
                 packet = header + await reader.readexactly(length)
                 self.commands.append(cmd)
                 if cmd == 10:
-                    reply(cmd, self.reply, int(self.reply == b"data unvalid"))
+                    reply(cmd, self.reply, int(self.reply == QUERY_ERROR))
                 elif cmd == 9 and self.heartbeat:
                     reply(cmd)
                 elif cmd == 7:
