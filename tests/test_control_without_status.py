@@ -124,11 +124,13 @@ class MotorTests(unittest.IsolatedAsyncioTestCase):
     async def motor(self, reader, writer):
         self.connections += 1
 
-        def reply(cmd, body=b"", code=0):
+        def reply(cmd, body=b"", code=0, sequence=None):
             data = struct.pack(">I", code)
             if body:
                 data += self.cipher.encrypt(body, False)
-            msg = protocol.parser.TuyaMessage(seq, cmd, code, data, 0)
+            msg = protocol.parser.TuyaMessage(
+                seq if sequence is None else sequence, cmd, code, data, 0
+            )
             writer.write(protocol.parser.pack_message(msg))
 
         try:
@@ -138,6 +140,8 @@ class MotorTests(unittest.IsolatedAsyncioTestCase):
                 packet = header + await reader.readexactly(length)
                 self.commands.append(cmd)
                 if cmd == 10:
+                    if hasattr(self, "push_sequence"):
+                        reply(8, b'{"dps":{"1":"open","3":30}}', sequence=self.push_sequence)
                     reply(cmd, self.reply, int(self.reply == QUERY_ERROR))
                 elif cmd == 9 and self.heartbeat:
                     reply(cmd)
@@ -246,6 +250,50 @@ class MotorTests(unittest.IsolatedAsyncioTestCase):
         await self.connect(pending=True)
         self.assertEqual(self.commands, [10])
         self.assertEqual(self.writes, [(True, None)])
+
+    async def check_push_before_empty_query(self, sequence):
+        self.push_sequence = sequence
+        self.reply = b'{"dps":{}}'
+        await self.connect()
+        self.assertEqual(self.controls, [])
+        self.assertTrue(self.device.control_without_status)
+        self.assertEqual(self.cover.current_cover_position, 30)
+
+    async def test_push_before_empty_query_does_not_restore(self):
+        await self.check_push_before_empty_query(0)
+
+    async def test_push_matching_query_sequence_does_not_restore(self):
+        await self.check_push_before_empty_query(None)
+
+    async def test_late_command_format(self):
+        self.config["entities"][0]["commands_set"] = "fz_zz_stop"
+        await self.connect()
+        self.device.status_updated({"3": 25})
+        self.device.status_updated({"1": "STOP"})
+        await self.cover.async_open_cover()
+        self.assertEqual(self.controls, [{"1": "FZ"}])
+
+    async def test_first_stop_keeps_stored_timed_position(self):
+        self.config["entities"][0].update(positioning_mode="timed", span_time=25)
+        await self.connect()
+        self.cover.status_restored(SimpleNamespace(attributes={"current_position": 30}))
+        self.cover._timer_start -= 20
+        self.device.status_updated({"1": "stop"})
+        self.assertEqual(self.cover.current_cover_position, 30)
+
+    async def test_timed_position_needs_full_reported_travel(self):
+        entity = self.config["entities"][0]
+        entity.update(positioning_mode="timed", span_time=25)
+        del entity["current_position_dp"]
+        await self.connect()
+        self.device.status_updated({"1": "close"})
+        self.cover._timer_start -= 5
+        self.device.status_updated({"1": "stop"})
+        self.assertIsNone(self.cover.current_cover_position)
+        self.device.status_updated({"1": "open"})
+        self.cover._timer_start -= 26
+        self.device.status_updated({"1": "stop"})
+        self.assertEqual(self.cover.current_cover_position, 100)
 
     async def test_missing_position_without_opt_in(self):
         self.entry.data.clear()

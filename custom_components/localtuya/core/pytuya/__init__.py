@@ -755,6 +755,8 @@ class TuyaProtocol(asyncio.Protocol, ContextualLogger):
         dps: dict = None,
         nodeID: str = None,
         payload: dict = None,
+        *,
+        strict_query=False,
     ):
         """Send and receive a message, returning response from device."""
         if not self.is_connected:
@@ -812,18 +814,29 @@ class TuyaProtocol(asyncio.Protocol, ContextualLogger):
                 dev_type,
                 self.dev_type,
             )
-            return await self.exchange(command, dps, nodeID=nodeID)
+            return await self.exchange(
+                command, dps, nodeID=nodeID, strict_query=strict_query
+            )
+        if strict_query and msg.cmd == CMDType.STATUS:
+            # The dispatcher already handled this push. It shared the query's
+            # sequence number, but cannot authorise state restoration.
+            if isinstance(payload, dict) and isinstance(payload.get("dps"), dict):
+                return {"dps": {}}
         return payload
 
     async def status(self, cid=None, *, strict=False):
         """Return device status."""
-        status: dict = await self.exchange(command=CMDType.DP_QUERY, nodeID=cid)
+        status: dict = await self.exchange(
+            command=CMDType.DP_QUERY, nodeID=cid, strict_query=strict
+        )
 
         # A decoder error must not look like a valid empty status.
-        if strict and (
-            not isinstance(status, dict) or not isinstance(status.get("dps"), dict)
-        ):
-            raise parser.DecodeError("Invalid initial status response")
+        if strict:
+            if not isinstance(status, dict) or not isinstance(status.get("dps"), dict):
+                raise parser.DecodeError("Invalid initial status response")
+            if not status["dps"]:
+                # An unsolicited update may already have populated the cache.
+                return {}
 
         self.dps_cache.setdefault("parent", {})
         if status and "dps" in status:

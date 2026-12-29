@@ -294,11 +294,6 @@ class LocalTuyaCover(LocalTuyaEntity, CoverEntity):
                 self._current_cover_position = stored_pos
                 self.debug("Restored cover position %s", self._current_cover_position)
 
-    def connection_made(self):
-        super().connection_made()
-
-        self._set_command_format(self.dp_value(self._dp_id))
-
     def _set_command_format(self, sample):
         """Use the command type and case reported by this cover."""
         if isinstance(sample, bool):
@@ -314,6 +309,8 @@ class LocalTuyaCover(LocalTuyaEntity, CoverEntity):
         """Device status was updated."""
         self._previous_state = self._state
         self._state = self.dp_value(self._dp_id)
+        if self._previous_state is None:
+            self._set_command_format(self._state)
 
         curr_pos = self.dp_value(CONF_CURRENT_POSITION_DP)
         if self.has_config(CONF_CURRENT_POSITION_DP) and curr_pos is not None:
@@ -333,23 +330,22 @@ class LocalTuyaCover(LocalTuyaEntity, CoverEntity):
             self._config[CONF_POSITIONING_MODE] == MODE_TIME_BASED
             and self._state != self._previous_state
         ):
-            if self._previous_state != self._stop_cmd and self._position is not None:
-                # the state has changed, and the cover was moving
-                time_diff = time.time() - self._timer_start
-                pos_diff = round(time_diff / self._config[CONF_SPAN_TIME] * 100.0)
-                if self._previous_state == self._close_cmd:
-                    pos_diff = -pos_diff
-                self._current_cover_position = min(
-                    100, max(0, self._position + pos_diff)
-                )
-
-                change = "stopped" if self._state == self._stop_cmd else "inverted"
-                self.debug(
-                    "Movement %s after %s sec., position difference %s",
-                    change,
-                    time_diff,
-                    pos_diff,
-                )
+            if self._previous_state in (self._open_cmd, self._close_cmd):
+                elapsed = time.time() - self._timer_start
+                span = self._config[CONF_SPAN_TIME]
+                closing = self._previous_state == self._close_cmd
+                if self._position is not None:
+                    delta = round(elapsed / span * 100.0)
+                    position = self._position + (-delta if closing else delta)
+                    self._current_cover_position = min(100, max(0, position))
+                elif (
+                    not self.has_config(CONF_CURRENT_POSITION_DP)
+                    and self._state == self._stop_cmd
+                    and elapsed >= span
+                ):
+                    # Only a full timed run establishes an estimated endpoint.
+                    self._current_cover_position = 0 if closing else 100
+                self.debug("Timed movement lasted %s seconds", elapsed)
 
             # store the time of the last movement change
             self._timer_start = time.time()
