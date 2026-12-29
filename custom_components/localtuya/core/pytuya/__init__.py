@@ -1000,7 +1000,8 @@ class TuyaProtocol(asyncio.Protocol, ContextualLogger):
                     self.debug("payload was not string type and decoding failed")
                     return self.error_json(ERR_JSON, payload)
 
-            if "data unvalid" in payload:  # codespell:ignore
+            rejection = "data unvalid"  # codespell:ignore
+            if rejection in payload:
                 if self.version == 3.3:
                     self.dev_type = "type_0d"
                     self.debug(
@@ -1008,7 +1009,7 @@ class TuyaProtocol(asyncio.Protocol, ContextualLogger):
                         self.dev_type,
                     )
                 # The device explicitly rejected the query but decoded it.
-                if strict_query and payload.strip() == "data unvalid":  # codespell:ignore
+                if strict_query and payload.strip() == rejection:
                     return {"dps": {}}
                 return None
         elif not payload.startswith(b"{"):
