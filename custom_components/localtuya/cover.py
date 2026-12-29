@@ -14,9 +14,11 @@ from homeassistant.components.cover import (
     DEVICE_CLASSES_SCHEMA,
 )
 from homeassistant.const import CONF_DEVICE_CLASS
+from homeassistant.exceptions import HomeAssistantError
 from .config_flow import col_to_select
 from .entity import LocalTuyaEntity, async_setup_entry
 from .const import (
+    ATTR_STATE,
     CONF_COMMANDS_SET,
     CONF_CURRENT_POSITION_DP,
     CONF_POSITION_INVERTED,
@@ -44,6 +46,8 @@ COVER_COMMANDS = {
     "ON, OFF and Stop": "on_off_stop",
     "fz, zz and Stop": "fz_zz_stop",
     "zz, fz and Stop": "zz_fz_stop",
+    "FZ, ZZ and STOP": "FZ_ZZ_STOP",
+    "ZZ, FZ and STOP": "ZZ_FZ_STOP",
     "1, 2 and 3": "1_2_3",
     "0, 1 and 2": "0_1_2",
 }
@@ -93,9 +97,17 @@ class LocalTuyaCover(LocalTuyaEntity, CoverEntity):
         commands_set = DEF_CMD_SET
         if self.has_config(CONF_COMMANDS_SET):
             commands_set = self._config[CONF_COMMANDS_SET]
-        self._open_cmd = commands_set.split("_")[0]
-        self._close_cmd = commands_set.split("_")[1]
-        self._stop_cmd = commands_set.split("_")[2]
+        self._commands = commands_set.split("_")
+        self._open_cmd, self._close_cmd, self._stop_cmd = self._commands
+        if device.allow_control_without_status:
+            # Discovery can be the only evidence of command format at cold start.
+            for item in self._device_config.dps_strings or []:
+                if item.startswith(f"{switchid} ") and "value:" in item:
+                    sample = item.partition("value:")[2].split(",")[0].strip(" )")
+                    if sample in ("True", "False"):
+                        sample = sample == "True"
+                    self._set_command_format(sample)
+                    break
         self._timer_start = time.time()
         self._state = None
         self._previous_state = None
@@ -140,6 +152,7 @@ class LocalTuyaCover(LocalTuyaEntity, CoverEntity):
         """Keep the legacy default except when connected without status."""
         if (
             self._current_cover_position is None
+            and not self.has_config(CONF_CURRENT_POSITION_DP)
             and not self._device.control_without_status
         ):
             return 0
@@ -179,7 +192,9 @@ class LocalTuyaCover(LocalTuyaEntity, CoverEntity):
             self._config[CONF_POSITIONING_MODE] == MODE_TIME_BASED
             and self.current_cover_position is None
         ):
-            return
+            raise HomeAssistantError(
+                "Cannot set a timed position while the current position is unknown"
+            )
         # Update device values IF the device is moving at the moment.
         if self._current_state != STATE_STOPPED:
             await self.async_stop_cover()
@@ -271,6 +286,8 @@ class LocalTuyaCover(LocalTuyaEntity, CoverEntity):
 
     def status_restored(self, stored_state):
         """Restore the last stored cover status."""
+        if self._device.allow_control_without_status:
+            self._set_command_format(stored_state.attributes.get(ATTR_STATE))
         if self._config[CONF_POSITIONING_MODE] == MODE_TIME_BASED:
             stored_pos = stored_state.attributes.get("current_position")
             if stored_pos is not None:
@@ -280,14 +297,18 @@ class LocalTuyaCover(LocalTuyaEntity, CoverEntity):
     def connection_made(self):
         super().connection_made()
 
-        match self.dp_value(self._dp_id):
-            case str() as i if i.isupper():
-                self._open_cmd = self._open_cmd.upper()
-                self._close_cmd = self._close_cmd.upper()
-                self._stop_cmd = self._stop_cmd.upper()
-            case bool():
-                self._open_cmd = True
-                self._close_cmd = False
+        self._set_command_format(self.dp_value(self._dp_id))
+
+    def _set_command_format(self, sample):
+        """Use the command type and case reported by this cover."""
+        if isinstance(sample, bool):
+            self._open_cmd, self._close_cmd = True, False
+        elif isinstance(sample, str) and sample.isupper():
+            self._open_cmd, self._close_cmd, self._stop_cmd = (
+                cmd.upper() for cmd in self._commands
+            )
+        elif isinstance(sample, str) and sample in self._commands:
+            self._open_cmd, self._close_cmd, self._stop_cmd = self._commands
 
     def status_updated(self):
         """Device status was updated."""

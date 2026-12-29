@@ -274,6 +274,13 @@ class DictSelector:
         return "valid" if self.tuya_ha else ""
 
 
+def control_product(device: dict) -> str | None:
+    """Return the selectable product key for a direct, always-on device."""
+    if device.get(CONF_NODE_ID) or device.get(CONF_DEVICE_SLEEP_TIME):
+        return None
+    return device.get(CONF_PRODUCT_KEY)
+
+
 @dataclass
 class DeviceConfig:
     """Represent the main configuration for LocalTuya device."""

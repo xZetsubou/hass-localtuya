@@ -49,8 +49,8 @@ from .core.cloud_api import TUYA_ENDPOINTS, TuyaCloudApi
 from .core.helpers import templates, get_gateway_by_deviceid, gen_localtuya_entities
 from .const import (
     ATTR_UPDATED_AT,
-    CONF_CONTROL_WITHOUT_STATUS,
     CONF_ADD_DEVICE,
+    CONF_CONTROL_WITHOUT_STATUS,
     CONF_CONFIGURE_CLOUD,
     CONF_DPS_STRINGS,
     CONF_EDIT_DEVICE,
@@ -77,6 +77,7 @@ from .const import (
     PLATFORMS,
     SUPPORTED_PROTOCOL_VERSIONS,
     CONF_DEVICE_SLEEP_TIME,
+    control_product,
 )
 from .discovery import discover
 
@@ -286,6 +287,9 @@ class LocalTuyaOptionsFlowHandler(OptionsFlow):
     async def async_step_init(self, user_input=None):
         """Manage basic options."""
         configure_menu = CONFIGURE_MENU.copy()
+        devices = self.config_entry.data[CONF_DEVICES].values()
+        if not any(control_product(device) for device in devices):
+            configure_menu.remove(CONF_CONTROL_WITHOUT_STATUS)
         # Remove Reconfigure existing device option if there is no existed devices.
         if not self.config_entry.data[CONF_DEVICES]:
             configure_menu.pop(configure_menu.index(CONF_EDIT_DEVICE))
@@ -304,7 +308,7 @@ class LocalTuyaOptionsFlowHandler(OptionsFlow):
         data = self.config_entry.data
         products = {}
         for device in data[CONF_DEVICES].values():
-            if key := device.get(CONF_PRODUCT_KEY):
+            if key := control_product(device):
                 model = (device.get(CONF_MODEL) or "").strip()
                 products.setdefault(key, []).append(model)
 

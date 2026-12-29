@@ -48,6 +48,7 @@ def load_integration():
         return lambda: hass.handlers.pop(signal)
 
     module("homeassistant", exceptions=SimpleNamespace(HomeAssistantError=Exception))
+    module("homeassistant.exceptions", HomeAssistantError=Exception)
     module("homeassistant.const", Platform=Mock(), EntityCategory=Mock(),
            __getattr__=lambda name: name.removeprefix("CONF_").lower())
     module("homeassistant.core", callback=lambda f: f, __getattr__=Mock())
@@ -157,7 +158,8 @@ class MotorTests(unittest.IsolatedAsyncioTestCase):
     async def connect(self, pending=False):
         self.device = coordinator.TuyaDevice(self.hass, self.entry, self.config)
         self.addAsyncCleanup(self.device.close)
-        self.cover = cover.LocalTuyaCover(self.device, self.config, "1")
+        dp_id = self.config["entities"][0]["id"]
+        self.cover = cover.LocalTuyaCover(self.device, self.config, dp_id)
         self.device.add_entities([self.cover])
         self.writes = []
         self.cover.schedule_update_ha_state = lambda: self.writes.append(
@@ -227,7 +229,8 @@ class MotorTests(unittest.IsolatedAsyncioTestCase):
         self.device.status_updated({"1": "stop"})
         self.assertIsNone(self.cover.current_cover_position)
         self.cover._config["positioning_mode"] = "timed"
-        await self.cover.async_set_cover_position(position=30)
+        with self.assertRaisesRegex(cover.HomeAssistantError, "unknown"):
+            await self.cover.async_set_cover_position(position=30)
         self.assertEqual(self.controls, [])
         self.device.status_updated({"3": 21})
         self.assertEqual(self.cover.current_cover_position, 79)
@@ -243,6 +246,67 @@ class MotorTests(unittest.IsolatedAsyncioTestCase):
         await self.connect(pending=True)
         self.assertEqual(self.commands, [10])
         self.assertEqual(self.writes, [(True, None)])
+
+    async def test_missing_position_without_opt_in(self):
+        self.entry.data.clear()
+        self.reply = b'{"dps":{"1":"stop"}}'
+        await self.connect()
+        self.assertIsNone(self.cover.current_cover_position)
+        self.assertIsNot(self.cover.is_closed, True)
+
+    async def test_healthy_partial_status(self):
+        self.reply = b'{"dps":{"1":"stop"}}'
+        self.config["entities"][0]["position_inverted"] = True
+        await self.connect()
+        self.assertIsNone(self.cover.current_cover_position)
+        self.device.status_updated({"3": 20})
+        self.assertEqual(self.cover.current_cover_position, 80)
+
+    async def test_uppercase_before_first_status(self):
+        self.config["entities"][0].update(id="102", commands_set="fz_zz_stop",
+                                          current_position_dp="101")
+        self.config["dps_strings"] = ["102 ( code: control , value: STOP )"]
+        await self.connect()
+        await self.cover.async_open_cover()
+        await self.cover.async_stop_cover()
+        await self.cover.async_close_cover()
+        self.assertEqual(self.controls, [{"102": "FZ"}, {"102": "STOP"}, {"102": "ZZ"}])
+
+    async def test_explicit_uppercase_without_history(self):
+        self.config["entities"][0]["commands_set"] = "ZZ_FZ_STOP"
+        await self.connect()
+        await self.cover.async_open_cover()
+        self.assertEqual(self.controls, [{"1": "ZZ"}])
+
+    async def test_saved_format_does_not_restore_movement(self):
+        self.config["entities"][0]["commands_set"] = "fz_zz_stop"
+        stored = SimpleNamespace(attributes={"raw_state": "FZ"})
+        with patch.object(cover.LocalTuyaCover, "async_get_last_state",
+                          AsyncMock(return_value=stored)):
+            await self.connect()
+        self.assertEqual(self.controls, [])
+        await self.cover.async_open_cover()
+        self.assertEqual(self.controls, [{"1": "FZ"}])
+
+    async def test_boolean_before_first_status(self):
+        self.config["dps_strings"] = ["1 ( value: False )"]
+        await self.connect()
+        await self.cover.async_open_cover()
+        self.assertIs(self.controls[0]["1"], True)
+
+    async def test_malformed_reply_does_not_enable_control(self):
+        self.reply = b"not json"
+        with self.assertLogs(coordinator.__name__, "ERROR"):
+            await self.connect()
+        self.assertFalse(self.device.control_without_status)
+        self.assertFalse(self.writes)
+        self.assertFalse(self.controls)
+
+    async def test_disconnect_clears_fallback(self):
+        await self.connect()
+        self.assertTrue(self.device.control_without_status)
+        await self.device.close()
+        self.assertFalse(self.device.control_without_status)
 
     async def test_decode_error_aborts(self):
         error = AsyncMock(side_effect=coordinator.DecodeError("bad key"))
@@ -273,6 +337,8 @@ class OptionsTests(unittest.IsolatedAsyncioTestCase):
             {"product_key": "a", "model": "Curtain"},
             {"product_key": "a", "model": ""},
             {"product_key": "b", "model": "Curtain"},
+            {"product_key": "a", "device_sleep_time": 60},
+            {"product_key": "d", "node_id": "child"},
             {"product_key": "c"}, {"model": "Unknown"},
         ]
         entry = SimpleNamespace(entry_id="test", title="Test",
@@ -290,6 +356,13 @@ class OptionsTests(unittest.IsolatedAsyncioTestCase):
         for selection in ({FIELD: ["b"]}, {FIELD: []}, {}):
             await step(selection)
             self.assertEqual(update.call_args.kwargs["data"][FIELD], selection.get(FIELD, []))
+
+
+    async def test_no_eligible_products(self):
+        entry = SimpleNamespace(entry_id="test", data={"devices": {"a": {"node_id": "child", "product_key": "b"}}})
+        options = flow.LocalTuyaOptionsFlowHandler(entry)
+        options.config_entry = entry
+        self.assertNotIn(FIELD, (await options.async_step_init())["menu_options"])
 
 
 if __name__ == "__main__":

@@ -815,9 +815,15 @@ class TuyaProtocol(asyncio.Protocol, ContextualLogger):
             return await self.exchange(command, dps, nodeID=nodeID)
         return payload
 
-    async def status(self, cid=None):
+    async def status(self, cid=None, *, strict=False):
         """Return device status."""
         status: dict = await self.exchange(command=CMDType.DP_QUERY, nodeID=cid)
+
+        # A decoder error must not look like a valid empty status.
+        if strict and (
+            not isinstance(status, dict) or not isinstance(status.get("dps"), dict)
+        ):
+            raise parser.DecodeError("Invalid initial status response")
 
         self.dps_cache.setdefault("parent", {})
         if status and "dps" in status:

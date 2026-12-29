@@ -68,3 +68,15 @@ async def test_cover():
 
     # await entity_1.async_set_cover_position(position=100)
     # assert entity_1._current_state == STATE_SET_CLOSING
+
+
+async def test_missing_position_without_fallback():
+    """A partial report must not turn an unknown position into closed."""
+    device = await init(CONFIG, PLATFORM_DOMAIN, LocalTuyaCover)
+    entity = get_entites(device)[0]
+    entity.schedule_update_ha_state = lambda: None
+    device.status_updated({"1": "stop"})
+    assert entity.current_cover_position is None
+    assert entity.is_closed is None
+    device.status_updated({"3": 0})
+    assert entity.is_closed is True

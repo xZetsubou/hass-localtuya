@@ -27,7 +27,15 @@ If the connection stays open, Home Assistant can send commands from controls
 and automations. LocalTuya skips state restoration on that connection and
 discards commands left over from previous connections. A cover can show its
 last known position or an unknown position until it reports. Timed positioning
-requires a known starting position.
+requires a known starting position. A missing position does not mean closed.
+
+Before the first report, covers can use the command format from saved state
+or discovery. If neither is available, check the configured command set.
+For example, select **FZ, ZZ and STOP** for a motor that requires uppercase
+commands. No command is sent to detect the format.
+
+The fallback accepts a timeout or a valid empty datapoint map. A malformed
+reply fails the connection attempt.
 
 This option is off by default. It excludes sub-devices and devices with a
 configured sleep time. It cannot help devices that are offline.
