@@ -5,6 +5,7 @@ import errno
 import logging
 import time
 import copy
+from collections import Counter
 from importlib import import_module
 from functools import partial
 from collections.abc import Coroutine
@@ -48,6 +49,7 @@ from .core.cloud_api import TUYA_ENDPOINTS, TuyaCloudApi
 from .core.helpers import templates, get_gateway_by_deviceid, gen_localtuya_entities
 from .const import (
     ATTR_UPDATED_AT,
+    CONF_CONTROL_WITHOUT_STATUS,
     CONF_ADD_DEVICE,
     CONF_CONFIGURE_CLOUD,
     CONF_DPS_STRINGS,
@@ -93,7 +95,12 @@ TUYA_CATEGORY = "category"
 DEVICE_CLOUD_DATA = "device_cloud_data"
 
 # Using list method so we can translate options.
-CONFIGURE_MENU = [CONF_ADD_DEVICE, CONF_EDIT_DEVICE, CONF_CONFIGURE_CLOUD]
+CONFIGURE_MENU = [
+    CONF_ADD_DEVICE,
+    CONF_EDIT_DEVICE,
+    CONF_CONFIGURE_CLOUD,
+    CONF_CONTROL_WITHOUT_STATUS,
+]
 
 
 def col_to_select(
@@ -287,6 +294,40 @@ class LocalTuyaOptionsFlowHandler(OptionsFlow):
             self.hass.async_create_task(self.cloud_data.async_get_devices_list())
 
         return self.async_show_menu(step_id="init", menu_options=configure_menu)
+
+    async def async_step_control_without_status(self, user_input=None):
+        """Choose product types that can accept commands before reporting status."""
+        field = CONF_CONTROL_WITHOUT_STATUS
+        if user_input is not None:
+            return self._update_entry({field: user_input.get(field, [])})
+
+        data = self.config_entry.data
+        products = {}
+        for device in data[CONF_DEVICES].values():
+            if key := device.get(CONF_PRODUCT_KEY):
+                model = (device.get(CONF_MODEL) or "").strip()
+                products.setdefault(key, []).append(model)
+
+        names = {
+            key: min(filter(None, models), default=key)
+            for key, models in products.items()
+        }
+        counts = Counter(names.values())
+        options = {}
+        for key, name in names.items():
+            if counts[name] > 1:
+                name = f"{name} [{key}]"
+            count = len(products[key])
+            label = f"{name} ({count} device{'s' if count != 1 else ''})"
+            options[key] = label
+
+        selected = [key for key in data.get(field, []) if key in products]
+        return self.async_show_form(
+            step_id=field,
+            data_schema=vol.Schema(
+                {vol.Optional(field, default=selected): cv.multi_select(options)}
+            ),
+        )
 
     async def async_step_configure_cloud(self, user_input=None):
         """Handle the initial step."""

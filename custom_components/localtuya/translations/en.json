@@ -52,10 +52,18 @@
                 "title": "Not supported",
                 "description": "Devices configured using `YAML` cannot be configured in the UI. Delete your device from `YAML` and re-create it in the UI or modify your `YAML` configuration."
             },
+            "control_without_status": {
+                "title": "Allow control without status",
+                "description": "Keep selected devices available if the connection stays open but no initial status arrives. Controls and automations can still send commands.",
+                "data": {
+                    "control_without_status": "Device types"
+                }
+            },
             "init": {
                 "title": "Configuration",
                 "description": "Select an option to proceed.",
                 "menu_options": {
+                    "control_without_status": "Allow control without status",
                     "add_device": "Add new device",
                     "edit_device": "Reconfigure existing device",
                     "configure_cloud": "Manage Cloud API account"

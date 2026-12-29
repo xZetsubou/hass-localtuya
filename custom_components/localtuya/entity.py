@@ -176,6 +176,11 @@ class LocalTuyaEntity(RestoreEntity, pytuya.ContextualLogger):
 
             self._status = {} if status is None else {**self._status, **status}
 
+            if not status and self._device.control_without_status:
+                # Publish availability now. Initialise from the first real datapoints.
+                self.schedule_update_ha_state()
+                return
+
             if not self._loaded:
                 self._loaded = True
                 self.connection_made()

@@ -38,9 +38,19 @@
     },
     "options": {
         "step": {
+            "control_without_status": {
+                "title": "Allow control without status",
+                "description": "Keep selected devices available if the connection stays open but no initial status arrives. Controls and automations can still send commands.",
+                "data": {
+                    "control_without_status": "Device types"
+                }
+            },
             "init": {
                 "title": "LocalTuya Configuration",
                 "description": "Please select the desired actionSSSS.",
+                "menu_options": {
+                    "control_without_status": "Allow control without status"
+                },
                 "data": {
                     "add_device": "Add a new device",
                     "edit_device": "Edit a device",

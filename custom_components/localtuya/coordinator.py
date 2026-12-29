@@ -32,10 +32,12 @@ from .core.pytuya.parser import DecodeError
 
 from .const import (
     ATTR_UPDATED_AT,
+    CONF_CONTROL_WITHOUT_STATUS,
     CONF_GATEWAY_ID,
     CONF_LOCAL_KEY,
     CONF_NODE_ID,
     CONF_NO_CLOUD,
+    CONF_PRODUCT_KEY,
     CONF_TUYA_IP,
     DATA_DISCOVERY,
     DOMAIN,
@@ -84,6 +86,15 @@ class TuyaDevice(TuyaListener, ContextualLogger):
         self.sub_devices: dict[str, TuyaDevice] = {}
         self.subdevice_state = None
         self._fake_gateway = fake_gateway
+        product = device_config.get(CONF_PRODUCT_KEY)
+        self.allow_control_without_status = bool(
+            product
+            and not fake_gateway
+            and not self._device_config.node_id
+            and not self._device_config.sleep_time
+            and product in entry.data.get(CONF_CONTROL_WITHOUT_STATUS, [])
+        )
+        self.control_without_status = False
         self._node_id: str = self._device_config.node_id
         self._subdevice_off_count: int = 0
 
@@ -182,6 +193,10 @@ class TuyaDevice(TuyaListener, ContextualLogger):
         if self.is_sleep and not self._status:
             self.status_updated(RESTORE_STATES)
 
+        if self.allow_control_without_status:
+            # Drop commands left over from an earlier failed connection.
+            self._pending_status.clear()
+
         name, host = self._device_config.name, self._device_config.host
         retry = 0
         max_retries = 3
@@ -253,11 +268,30 @@ class TuyaDevice(TuyaListener, ContextualLogger):
                     await self._interface.reset(reset_dpids, cid=self._node_id)
 
                 self.debug("Retrieving initial state")
-                status = await self._interface.status(cid=self._node_id)
-                if status is None:
-                    raise Exception("Failed to retrieve status")
+                try:
+                    status = await self._interface.status(cid=self._node_id)
+                except TimeoutError:
+                    if not self.allow_control_without_status:
+                        raise
+                    status = None
 
-                self.status_updated(status)
+                self.control_without_status = (
+                    self.allow_control_without_status
+                    and not status
+                    and self.connected
+                    and not self.is_closing
+                )
+                if self.control_without_status:
+                    self._logger.warning(
+                        "No initial status. Allowing control on the open connection."
+                    )
+                    self._dispatch_status()
+                elif status is None or (
+                    self.allow_control_without_status and not status
+                ):
+                    raise Exception("Failed to retrieve status")
+                else:
+                    self.status_updated(status)
             except (UnicodeDecodeError, DecodeError) as e:
                 self.exception(f"Handshake with {host} failed: due to {type(e)}: {e}")
                 await self.abort_connect()
@@ -284,8 +318,9 @@ class TuyaDevice(TuyaListener, ContextualLogger):
             self.debug(f"Success: connected to: {host}", force=True)
             # Attempt to restore status for all entities that need to first set
             # the DPS value before the device will respond with status.
-            for entity in self._entities:
-                await entity.restore_state_when_connected()
+            if not self.control_without_status:
+                for entity in self._entities:
+                    await entity.restore_state_when_connected()
 
             if self._unsub_new_entity is None:
 
@@ -311,10 +346,14 @@ class TuyaDevice(TuyaListener, ContextualLogger):
             if self.is_subdevice:
                 self.subdevice_state_updated(SubdeviceState.ONLINE)
 
-            if not self._status and "0" in self._device_config.manual_dps.split(","):
+            if (
+                not self.control_without_status
+                and not self._status
+                and "0" in self._device_config.manual_dps.split(",")
+            ):
                 self.status_updated(RESTORE_STATES)
 
-            if self._pending_status:
+            if self._pending_status and not self.control_without_status:
                 await self.set_status()
 
             if self.sub_devices:
