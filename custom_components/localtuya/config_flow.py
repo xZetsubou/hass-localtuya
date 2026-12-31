@@ -18,6 +18,8 @@ from homeassistant.helpers.selector import (
     SelectSelectorConfig,
     SelectSelectorMode,
     SelectOptionDict,
+    TextSelector,
+    TextSelectorConfig,
 )
 import voluptuous as vol
 from homeassistant import exceptions
@@ -45,6 +47,13 @@ from homeassistant.const import (
 from .coordinator import HassLocalTuyaData
 from .core import pytuya
 from .core.cloud_api import TUYA_ENDPOINTS, TuyaCloudApi
+from .core.devices_json import (
+    DevicesJsonError,
+    build_import_payload,
+    infer_gateways,
+    merge_cloud_data,
+    parse_devices_json,
+)
 from .core.helpers import templates, get_gateway_by_deviceid, gen_localtuya_entities
 from .const import (
     ATTR_UPDATED_AT,
@@ -55,6 +64,7 @@ from .const import (
     CONF_ENABLE_ADD_ENTITIES,
     CONF_ENABLE_DEBUG,
     CONF_GATEWAY_ID,
+    CONF_IMPORT_DEVICES_JSON,
     CONF_LOCAL_KEY,
     CONF_MANUAL_DPS,
     CONF_MODEL,
@@ -93,7 +103,20 @@ TUYA_CATEGORY = "category"
 DEVICE_CLOUD_DATA = "device_cloud_data"
 
 # Using list method so we can translate options.
-CONFIGURE_MENU = [CONF_ADD_DEVICE, CONF_EDIT_DEVICE, CONF_CONFIGURE_CLOUD]
+CONFIGURE_MENU = [
+    CONF_ADD_DEVICE,
+    CONF_IMPORT_DEVICES_JSON,
+    CONF_EDIT_DEVICE,
+    CONF_CONFIGURE_CLOUD,
+]
+
+# Field names for the devices.json import steps.
+IMPORT_JSON_CONTENT = "devices_json"
+IMPORT_SELECTED_DEVICES = "import_selected_devices"
+IMPORT_HOST_IP = "import_host_ip"
+IMPORT_GATEWAY = "import_gateway"
+IMPORT_MANUAL_IP = "__manual_ip__"
+IMPORT_PROTOCOL_VERSIONS = ["3.3", "3.4", "3.5"]
 
 
 def col_to_select(
@@ -267,6 +290,15 @@ class LocalTuyaOptionsFlowHandler(OptionsFlow):
         self.entities = []
         self.use_template = False
         self.template_device = None
+        # State for the devices.json import steps.
+        self.import_devices: list[dict] = []
+        self.import_skipped = 0
+        self.import_selected: list[str] = []
+        self.import_protocol_version = "3.4"
+        self.import_gateway_assignments: dict[str, str | None] = {}
+        self.import_host_ips: dict[str, str] = {}
+        self.import_gateway_ips: dict[str, str] = {}
+        self.import_ip_queue: list[dict] = []
 
     @property
     def localtuya_data(self) -> HassLocalTuyaData:
@@ -402,6 +434,366 @@ class LocalTuyaOptionsFlowHandler(OptionsFlow):
             step_id="add_device",
             data_schema=devices_schema(devices, self.cloud_data.device_list),
             errors=errors,
+        )
+
+    def _configured_device_ids(self) -> set[str]:
+        """Return device ids already configured in any LocalTuya hub."""
+        configured = set()
+        for entry in self.hass.config_entries.async_entries(DOMAIN):
+            configured.update(entry.data.get(CONF_DEVICES, {}).keys())
+        return configured
+
+    async def async_step_import_devices_json(self, user_input=None):
+        """Import devices from a pasted TinyTuya devices.json."""
+        errors = {}
+        placeholders = {}
+        if user_input is not None:
+            try:
+                devices, skipped = parse_devices_json(
+                    user_input.get(IMPORT_JSON_CONTENT, "")
+                )
+            except DevicesJsonError as err:
+                errors["base"] = "invalid_devices_json"
+                placeholders = {"msg": str(err)}
+            else:
+                self.import_devices = devices
+                self.import_skipped = skipped
+                return await self.async_step_import_select_devices()
+
+        return self.async_show_form(
+            step_id="import_devices_json",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(IMPORT_JSON_CONTENT): TextSelector(
+                        TextSelectorConfig(multiline=True)
+                    )
+                }
+            ),
+            errors=errors,
+            description_placeholders=placeholders,
+        )
+
+    async def async_step_import_select_devices(self, user_input=None):
+        """Select which imported devices to configure."""
+        configured = self._configured_device_ids()
+        inferred = infer_gateways(self.import_devices)
+        by_id = {device["id"]: device for device in self.import_devices}
+        available = [
+            device for device in self.import_devices if device["id"] not in configured
+        ]
+
+        if user_input is not None:
+            selected = [
+                device_id
+                for device_id in user_input.get(IMPORT_SELECTED_DEVICES, [])
+                if device_id in by_id and device_id not in configured
+            ]
+            if not selected:
+                return self.async_show_form(
+                    step_id="import_select_devices",
+                    data_schema=self._import_select_schema(available, inferred, by_id),
+                    errors={"base": "no_devices_selected"},
+                    description_placeholders=self._import_select_placeholders(
+                        available, configured
+                    ),
+                )
+            self.import_selected = selected
+            self.import_protocol_version = user_input.get(
+                CONF_PROTOCOL_VERSION, "3.4"
+            )
+            self._build_import_ip_queue(inferred)
+            return await self.async_step_import_assign_ip()
+
+        if not available:
+            return await self.async_step_confirm(
+                msg=(
+                    "All devices in the pasted devices.json are already "
+                    "configured in LocalTuya. Nothing to import."
+                ),
+                confirm_callback=lambda: self.async_create_entry(title="", data={}),
+            )
+
+        return self.async_show_form(
+            step_id="import_select_devices",
+            data_schema=self._import_select_schema(available, inferred, by_id),
+            description_placeholders=self._import_select_placeholders(
+                available, configured
+            ),
+        )
+
+    def _import_select_placeholders(self, available, configured):
+        already = len(self.import_devices) - len(available)
+        notes = []
+        if already:
+            notes.append(f"{already} already configured device(s) are hidden.")
+        if getattr(self, "import_skipped", 0):
+            notes.append(
+                f"{self.import_skipped} entr(ies) without a usable id/local "
+                "key were skipped."
+            )
+        return {"message": " ".join(notes)}
+
+    def _import_select_schema(self, available, inferred, by_id):
+        options = []
+        for device in available:
+            label = device["name"]
+            if device["sub"]:
+                gateway_id = inferred.get(device["id"])
+                if gateway_id and gateway_id in by_id:
+                    label += f" (sub-device via {by_id[gateway_id]['name']})"
+                else:
+                    label += " (sub-device, gateway unknown)"
+            elif device["category"]:
+                label += f" ({device['category']})"
+            options.append(SelectOptionDict(value=device["id"], label=label))
+
+        return vol.Schema(
+            {
+                vol.Required(
+                    IMPORT_SELECTED_DEVICES,
+                    default=[device["id"] for device in available],
+                ): SelectSelector(
+                    SelectSelectorConfig(
+                        options=options,
+                        mode=SelectSelectorMode.DROPDOWN,
+                        multiple=True,
+                    )
+                ),
+                vol.Required(CONF_PROTOCOL_VERSION, default="3.4"): col_to_select(
+                    IMPORT_PROTOCOL_VERSIONS
+                ),
+            }
+        )
+
+    def _build_import_ip_queue(self, inferred):
+        """Queue one IP question per gateway / standalone device."""
+        by_id = {device["id"]: device for device in self.import_devices}
+        selected = set(self.import_selected)
+        self.import_gateway_assignments = {}
+        self.import_host_ips = {}
+        self.import_gateway_ips = {}
+        queue: list[dict] = []
+
+        gateway_groups: dict[str, list[str]] = {}
+        unknown_subs: list[str] = []
+        for device_id in self.import_selected:
+            device = by_id[device_id]
+            if not device["sub"]:
+                continue
+            gateway_id = inferred.get(device_id)
+            self.import_gateway_assignments[device_id] = gateway_id
+            if gateway_id:
+                gateway_groups.setdefault(gateway_id, []).append(device_id)
+            else:
+                unknown_subs.append(device_id)
+
+        for gateway_id, sub_ids in gateway_groups.items():
+            device_ids = list(sub_ids)
+            if gateway_id in selected:
+                device_ids.append(gateway_id)
+            queue.append(
+                {
+                    "kind": "gateway_ip",
+                    "gateway_id": gateway_id,
+                    "device_ids": device_ids,
+                }
+            )
+
+        for device_id in self.import_selected:
+            device = by_id[device_id]
+            if not device["sub"] and device_id not in gateway_groups:
+                queue.append({"kind": "device_ip", "device_ids": [device_id]})
+
+        for device_id in unknown_subs:
+            queue.append({"kind": "pick_gateway", "device_ids": [device_id]})
+
+        self.import_ip_queue = queue
+
+    async def async_step_import_assign_ip(self, user_input=None):
+        """Ask for the IP address of one gateway / standalone device."""
+        if user_input is not None and self.import_ip_queue:
+            item = self.import_ip_queue.pop(0)
+            host_ip = (user_input.get(IMPORT_HOST_IP) or "").strip()
+            for device_id in item["device_ids"]:
+                self.import_host_ips[device_id] = host_ip
+            if item["kind"] == "gateway_ip":
+                self.import_gateway_ips[item["gateway_id"]] = host_ip
+
+        if not self.import_ip_queue:
+            return await self._async_import_finish()
+
+        item = self.import_ip_queue[0]
+        if item["kind"] == "pick_gateway":
+            return await self.async_step_import_pick_gateway()
+
+        by_id = {device["id"]: device for device in self.import_devices}
+        if item["kind"] == "gateway_ip":
+            gateway_name = by_id[item["gateway_id"]]["name"]
+            sub_names = ", ".join(
+                by_id[device_id]["name"]
+                for device_id in item["device_ids"]
+                if device_id != item["gateway_id"]
+            )
+            message = (
+                f"Enter the IP address of the gateway **{gateway_name}**. "
+                f"It will be used to reach its sub-device(s): {sub_names}."
+            )
+        else:
+            device = by_id[item["device_ids"][0]]
+            if device["sub"]:
+                message = (
+                    f"Enter the IP address of the gateway that "
+                    f"**{device['name']}** is paired with."
+                )
+            else:
+                message = f"Enter the IP address of **{device['name']}**."
+
+        remaining = len(self.import_ip_queue)
+        if remaining > 1:
+            message += f"\n\n({remaining} address(es) left to enter.)"
+
+        return self.async_show_form(
+            step_id="import_assign_ip",
+            data_schema=vol.Schema({vol.Required(IMPORT_HOST_IP): cv.string}),
+            description_placeholders={"message": message},
+        )
+
+    async def async_step_import_pick_gateway(self, user_input=None):
+        """Pick the gateway for a sub-device that could not be inferred."""
+        if not self.import_ip_queue:
+            return await self._async_import_finish()
+
+        item = self.import_ip_queue[0]
+        device_id = item["device_ids"][0]
+        by_id = {device["id"]: device for device in self.import_devices}
+        device = by_id[device_id]
+
+        if user_input is not None:
+            self.import_ip_queue.pop(0)
+            choice = user_input.get(IMPORT_GATEWAY)
+            if choice and choice != IMPORT_MANUAL_IP and choice in by_id:
+                self.import_gateway_assignments[device_id] = choice
+                if choice in self.import_gateway_ips:
+                    self.import_host_ips[device_id] = self.import_gateway_ips[choice]
+                else:
+                    device_ids = [device_id]
+                    if choice in self.import_selected and choice not in (
+                        self.import_host_ips
+                    ):
+                        device_ids.append(choice)
+                    self.import_ip_queue.insert(
+                        0,
+                        {
+                            "kind": "gateway_ip",
+                            "gateway_id": choice,
+                            "device_ids": device_ids,
+                        },
+                    )
+            else:
+                self.import_gateway_assignments[device_id] = None
+                self.import_ip_queue.insert(
+                    0, {"kind": "device_ip", "device_ids": [device_id]}
+                )
+            return await self.async_step_import_assign_ip()
+
+        options = [
+            SelectOptionDict(value=candidate["id"], label=candidate["name"])
+            for candidate in self.import_devices
+            if not candidate["sub"]
+        ]
+        options.append(
+            SelectOptionDict(
+                value=IMPORT_MANUAL_IP,
+                label="Not in the list — enter the gateway IP manually",
+            )
+        )
+
+        return self.async_show_form(
+            step_id="import_pick_gateway",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(IMPORT_GATEWAY): SelectSelector(
+                        SelectSelectorConfig(
+                            options=options, mode=SelectSelectorMode.DROPDOWN
+                        )
+                    )
+                }
+            ),
+            description_placeholders={
+                "message": (
+                    f"Could not tell which gateway **{device['name']}** is "
+                    "paired with. Select its gateway, or enter the gateway "
+                    "IP address manually."
+                )
+            },
+        )
+
+    async def _async_import_finish(self):
+        """Create the selected devices and show the result."""
+        discovered, imported_cloud = build_import_payload(
+            self.import_devices,
+            self.import_selected,
+            self.import_host_ips,
+            self.import_gateway_assignments,
+            self.import_protocol_version,
+        )
+
+        # Fill gaps in the runtime cloud device list so connection
+        # validation and entity auto-configuration can use the imported
+        # data for devices the Cloud API account does not know.
+        cloud_list = self.cloud_data.device_list
+        for device_id, data in imported_cloud.items():
+            existing = cloud_list.setdefault(device_id, {})
+            for key, value in data.items():
+                if not existing.get(key) and value:
+                    existing[key] = value
+
+        if not self.config_entry.data.get(CONF_NO_CLOUD, True):
+            await asyncio.gather(
+                *(
+                    self.cloud_data.async_get_device_functions(device_id)
+                    for device_id in self.import_selected
+                ),
+                return_exceptions=True,
+            )
+
+        merged_cloud = merge_cloud_data(imported_cloud, cloud_list)
+        devices, fails = await setup_localtuya_devices(
+            self.hass,
+            self.localtuya_data,
+            discovered,
+            merged_cloud,
+            log_fails=True,
+        )
+
+        devices_succeeded = "".join(
+            f"\n{device[CONF_FRIENDLY_NAME]}" for device in devices.values()
+        )
+        devices_failed = "".join(
+            f"\n{fail['name']}: {fail['reason']}" for fail in fails.values()
+        )
+
+        if not devices:
+            msg = (
+                "No devices could be imported. Check the IP addresses, "
+                "protocol version and that the devices are reachable from "
+                "Home Assistant."
+            )
+            if devices_failed:
+                msg += f"\n\nFailed devices: ``{len(fails)}``\n```{devices_failed}\n```"
+            return await self.async_step_confirm(
+                msg=msg,
+                confirm_callback=lambda: self.async_create_entry(title="", data={}),
+            )
+
+        msg = f"Succeeded devices: ``{len(devices)}``\n```{devices_succeeded}\n```"
+        if fails:
+            msg += f"\n\nFailed devices: ``{len(fails)}``\n```{devices_failed}\n```"
+        msg += "\n\nClick on submit to add the devices"
+
+        return await self.async_step_confirm(
+            msg=msg,
+            confirm_callback=lambda: self._update_entry(devices, CONF_DEVICES),
         )
 
     async def async_step_edit_device(self, user_input=None):
@@ -901,7 +1293,7 @@ async def setup_localtuya_devices(
     fails = {}
 
     def update_fails(dev_id: str, reason: str, msg: str = None):
-        name = devices_cloud_data[dev_id].get(CONF_NAME, dev_id)
+        name = devices_cloud_data.get(dev_id, {}).get(CONF_NAME, dev_id)
         fails.update({dev_id: {"name": name, "reason": reason}})
         if log_fails:
             msg = f"[ name: {name} — id: {dev_id} — reason: {reason or repr(reason)}]"
@@ -952,8 +1344,9 @@ async def setup_localtuya_devices(
 
     # Configure entities.
     for dev_id, dev_data in copy.deepcopy(devices).items():
-        category = devices_cloud_data[dev_id].get("category")
-        dev_data[DEVICE_CLOUD_DATA] = devices_cloud_data[dev_id]
+        category = devices_cloud_data.get(dev_id, {}).get("category")
+        dev_data[DEVICE_CLOUD_DATA] = devices_cloud_data.get(dev_id, {})
+        dev_entites = None
         if category and (dps_strings := dev_data.get(CONF_DPS_STRINGS, False)):
             dev_entites = gen_localtuya_entities(dev_data, category)
 
