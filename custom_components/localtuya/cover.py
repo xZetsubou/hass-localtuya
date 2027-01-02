@@ -279,7 +279,11 @@ class LocalTuyaCover(LocalTuyaEntity, CoverEntity):
 
         if self.has_config(CONF_CURRENT_POSITION_DP):
             curr_pos = self.dp_value(CONF_CURRENT_POSITION_DP)
-            if isinstance(curr_pos, (bool, str)):
+            if isinstance(curr_pos, bool):
+                # Boolean position DPs are absolute (e.g. a door contact), so
+                # never synthesise a mid-travel 50 on a reconnect state update.
+                curr_pos = 0 if curr_pos else 100
+            elif isinstance(curr_pos, str):
                 closed = curr_pos in (True, "fully_close")
                 stopped = (
                     self._previous_state is None or self._previous_state == self._state

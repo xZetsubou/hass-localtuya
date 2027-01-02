@@ -68,3 +68,42 @@ async def test_cover():
 
     # await entity_1.async_set_cover_position(position=100)
     # assert entity_1._current_state == STATE_SET_CLOSING
+
+
+BOOLEAN_CONFIG = {
+    DEVICE_NAME: {
+        **DEVICE_CONFIG,
+        "entities": [
+            {
+                "commands_set": "on_off_stop",
+                "current_position_dp": "101",
+                "device_class": "garage",
+                "entity_category": "None",
+                "friendly_name": "Garage",
+                "icon": "",
+                "id": "1",
+                "platform": "cover",
+                "position_inverted": True,
+                "positioning_mode": "position",
+                "span_time": 25.0,
+            },
+        ],
+    }
+}
+
+
+async def test_cover_boolean_position_on_reconnect():
+    """Boolean contact DP stays absolute when the control DP changes on reconnect."""
+    device = await init(BOOLEAN_CONFIG, PLATFORM_DOMAIN, LocalTuyaCover)
+    entities = get_entites(device)
+    entity_1, *_ = entities
+    entity_1.schedule_update_ha_state = lambda: None
+
+    device.status_updated({"1": True, "101": False})
+    assert entity_1.is_closed is True
+    assert entity_1.current_cover_position == 0
+
+    # Reconnect update: control DP changed while the door contact stayed closed.
+    device.status_updated({"1": False, "101": False})
+    assert entity_1.is_closed is True
+    assert entity_1.current_cover_position == 0
